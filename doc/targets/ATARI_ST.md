@@ -1,18 +1,30 @@
 # crustyBASIC on the Atari ST
 
 Use `--set target=atarist` to build a TOS program (`.prg`) and a floppy
-image containing it (`.st`). The Atari ST requires `vasmm68k_mot`. Install
+image (`.st`) that starts it automatically. The Atari ST requires `vasmm68k_mot`. Install
 it in `tools/assemblers/vasm/<platform>/` or on `PATH`. See the
 [assembler setup](../USAGE.md#assemblers).
 
 Choose `--set system=atarist.gem` for a GEM application (`.app`),
 `atarist.console` for a console program (`.tos`), or `atarist.ttp` for a
-program that takes command line arguments (`.ttp`). Use
-`--set output-type=disk` for a floppy image (`.st`) or
-`--set target=atarist --set output-type=cart` for a cartridge image (`.img`).
+program that takes command line arguments (`.ttp`).
+Use `--set target=atarist --set output-type=cart` for a cartridge image (`.img`).
 
 Select ST BASIC with `--set dialect=st_basic` or GFA BASIC 3.x with
 `--set dialect=gfa_basic`.
+
+## Floppy disks
+
+On TOS 1.04 or later, put the default 720 KB image in drive A and reset.
+GEM starts the program automatically.
+
+To build just the image, choose `--set output-type=bootdisk` for automatic
+startup or `--set output-type=disk` to launch the program from the desktop.
+Both formats use `.st`, so specify the output type when naming the image.
+
+```bash
+crustybasic build hello.cbs --set target=atarist --set output-type=bootdisk -o hello.st
+```
 
 ## Paddles
 
@@ -75,8 +87,20 @@ Open a directory with `FILE_MODE_DIR`. Read its filenames with
 It places the code and data at `dst`, adjusts the program's addresses for
 that location, and clears its BSS. `dst` needs room for all three.
 
-For the `FILES_*` interface, `FILES_STATUS` returns `FILES_OK` after a
-successful operation and `FILES_ERR` after an error.
+`FILE_MODE_CREATE` and `FILE_MODE_WRITE` create a file or replace its
+contents. Files use the current drive by default.
+`FILE_DEVICE` selects a drive using `0` for A,
+`1` for B, `2` for C and so on. A drive letter in a path overrides
+that selection.
+
+`FILE_DELETE(path$)`, `FILE_CHDIR(path$)` and `FILE_MKDIR(path$)`
+return `FILE_OK` or a file error code.
+
+## Command line
+
+`ARG` and `ARG_COUNT` read the command line TOS passes to the program.
+Started from the desktop, a TTP program asks for it first. Cartridge
+builds have no command line.
 
 ## Bitmap display
 
@@ -86,11 +110,14 @@ successful operation and `FILES_ERR` after an error.
 | Medium | 640 by 200 | 4 | 2 |
 | High | 640 by 400 | 2 | 1 |
 
-`BITMAP_HIRES` draws in the current resolution. `DISPLAY ST_LOW`,
-`DISPLAY ST_MED`, and `DISPLAY ST_HIGH` switch resolution and then select
+`BITMAP_HIRES` draws in the current resolution. `DISPLAY SHIFTER_LOW`,
+`DISPLAY SHIFTER_MED`, and `DISPLAY SHIFTER_HIGH` switch resolution and then select
 `BITMAP_HIRES`. A color monitor shows low and medium resolution and a mono
 monitor shows high resolution. `DISPLAY` returns `0` for a resolution the
 monitor cannot show.
+
+Drawing calls use the logical screen set by `XBIOS_SETSCREEN`, so a program
+can draw on a hidden page and then show it.
 
 ## Colors
 

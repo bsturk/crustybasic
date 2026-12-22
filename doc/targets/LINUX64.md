@@ -86,6 +86,15 @@ Linux supports all portable system command calls:
 
 Only one captured command can be active at a time.
 
+## Command Line
+
+`ARG` and `ARG_COUNT` return the arguments as the shell passed them, so
+the shell's own quoting rules apply. Arguments beyond the first 4096
+bytes of the command line are not seen.
+
+`ARG_PROGRAM` returns the program as the shell ran it, such as
+`./foobar`.
+
 ## Timing
 
 `DELAY` uses milliseconds. `FRAME_WAIT` paces at about 60 Hz.
@@ -100,8 +109,10 @@ Prepared audio accepts PCM WAV data from an embedded CBA asset or a file.
 Playback advances automatically. `SOUND_PRESENT` reports whether SDL2
 audio output is available.
 
-For headless runs, select SDL2's silent audio driver to avoid ALSA device
-errors:
+If SDL2 reports zero playback devices, the program runs silently for the
+rest of the session and `SOUND_PRESENT` returns 0.
+
+To force silent playback, select SDL2's dummy driver.
 
 ```sh
 SDL_AUDIODRIVER=dummy ./your-program.elf

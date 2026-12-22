@@ -60,9 +60,10 @@ A `PROC` can call itself, directly or through another `PROC`. Each
 nested call uses the CPU stack, so keep recursion shallow.
 
 Use `CHARSET_COPY_DEFAULT`, `CHARSET_INSTALL`, and `CHARSET_DEFINE` for custom
-characters. These helpers reserve `$1800` to `$1BFF` at compile time. Code,
-data, and the heap stay outside that area; expansion RAM above it remains
-available.
+characters. The default charset occupies `$1800-$1BFF`. Use
+`@OPTION CHARSET_BASE address` to select a 1K aligned page in
+`$1000-$1FFF` clear of the text screen. Character sprites use the same
+page. Code, data and the heap stay outside the reserved area.
 
 A RAM character set holds 128 glyphs. Reverse video (`{RVS_ON}`, `INVERSE`)
 and the blinking cursor need the ROM set; `CHARSET_RESET` returns to it.
@@ -139,7 +140,7 @@ characters, or software sprites.
 
 Pixel scrolling uses a 16x16 cell view in `CELL`, `CELL_MULTICOLOR`,
 `VIC_TEXT`, and `VIC_CELL_MULTICOLOR`. It requires a RAM program on
-`vic20.16k`, `vic20.24k`, or `vic20.32k`. Use `@OPTION START_CODE $2000`
+`vic20.8k` or larger. Use `@OPTION START_CODE $2000`
 to leave the display memory free.
 
 `SCROLL_BEGIN SCROLL_AXIS_BOTH` starts scrolling. Use `SCROLL_AXIS_X` or
@@ -325,7 +326,14 @@ memory layout.
 ## Software sprites
 
 The VIC-20 has no hardware sprites. Portable sprite calls draw movable shapes
-with custom characters and require an 8K or larger expansion.
+with custom characters. RAM programs need a 3K or larger expansion. Each sprite
+draws into its own block of `n` characters, where `n` comes from
+`@OPTION SOFT_SPRITE_GLYPHS n` (default 4); with `SPRITE_DOUBLE_BUFFER`
+each sprite has a block for each page. Blocks fill the custom characters
+above any `TILE_ACTIVE_COUNT` tiles, ending at code 127. Blocks that do not
+fit there take the built-in characters just below code 96, which the
+program can then no longer print. Each covered cell takes one character; a
+shape covering more than `n` cells is not drawn.
 
 | VIC-20 limit | Value |
 | --- | --- |
@@ -370,6 +378,15 @@ that same point, so a loop that calls both spends one frame per pass.
 
 ## Sound
 
+`@INCLUDE_AUDIO` accepts VIC-TRACKER 2.0 T1 modules with up to 14 songs.
+Use the PAL or NTSC single frame mode that matches the program. Select a
+song with `AUDIO_PLAY(song)` and call `FRAME_WAIT` to advance playback.
+
+RAM programs with a memory expansion and cartridge programs can load a
+prepared CBA from disk with `AUDIO_LOAD(path$)`. The whole file must fit
+in the free heap. `AUDIO_STOP` keeps it in RAM for replay and
+`AUDIO_UNLOAD` frees it.
+
 The four sound voices map directly to VIC-I:
 
 | Voice | VIC-I register | Sound |
@@ -387,7 +404,10 @@ Both skip the two address bytes and load the remaining file through
 KERNAL LOAD. They return zero on success or the KERNAL error code,
 without running the loaded code.
 
-File calls default to disk device 8. `OPEN_CH`, `CLOSE_CH`, `GET_CH`,
+`FILE_OPEN` defaults to disk device 8. `FILE_DEVICE 9` selects drive 9
+and `FILE_DEVICE 8` switches back.
+
+`OPEN_CH`, `CLOSE_CH`, `GET_CH`,
 `PUT_CH`, `PRINT_CH_STR`, `ST`, and `CMD_CH` provide direct KERNAL channel
 access and support other device numbers.
 

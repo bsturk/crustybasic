@@ -407,6 +407,9 @@ cursor keys and Delete.
 `MIDI_WRITE`, `MIDI_READY`, and `MIDI_READ` provide MIDI access.
 `PORT_IN` and `PORT_OUT` access 16 bit I/O addresses.
 
+Disk opens default to drive 1. `FILE_DEVICE 2` selects drive 2 and
+`FILE_DEVICE 1` switches back. A drive in the name takes precedence.
+
 Disk files use ten character names and an optional `1:` or `2:` drive
 prefix, or the native `D1:` and `D2:` forms. One file can be open at a time.
 Read, write, append, update, and directory modes are available.

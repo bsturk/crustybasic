@@ -221,7 +221,8 @@ With `@OPTION OUTPUT_TYPE cart-32k-ram`, `TILE_DEFINE` copies an 8x8
 pattern from eight bytes into cartridge RAM. Define the same ID again
 to update its displayed pattern. The writable bank occupies `$6000-$67FF`
 and preserves the starting font's other glyphs. Runtime patterns use
-slots 128 through 255, or 128 through 191 when software sprites are enabled.
+slots 128 through 255, or up to `255 - n * S` when `S` software sprites
+each keep `SOFT_SPRITE_GLYPHS n` glyphs.
 `TILE_NATIVE_MAX_COUNT` reports this capacity.
 
 The tile bank starts on a 256-byte page and occupies eight pages.
@@ -311,14 +312,14 @@ or its display list.
 
 ## Sprites
 
-IDs 0 through 6 are 8x8 MARIA display-list objects. Select the `MARIA_320A`
+IDs 0 through 6 use MARIA objects. Select the `MARIA_320A`
 tile display with `DISPLAY MARIA_320A` before `SPRITES_ON`. [Sprites on bitmap and cell displays](#sprites-on-bitmap-and-cell-displays)
 describes the option that keeps other displays:
 
 | Item | Value |
 | --- | --- |
 | MARIA objects | 4 by default, up to 7 (`SPRITE_HW_COUNT`) |
-| Source size | 8x8 (`SPRITE_DATA_8X8`) |
+| Source size | 8x8 (`SPRITE_DATA_8X8`) or a rectangle of 8x8 tiles (`SPRITE_DATA_TILES`) |
 | Position | X 0 through 312, Y 0 through 184 |
 | X granularity | 2 pixels (`SPRITE_ALIGN_X`) |
 | Palettes | 8 MARIA palettes (`SPRITE_PALETTE`, `SPRITE_PALETTE_SET`) |
@@ -327,9 +328,15 @@ describes the option that keeps other displays:
 allocate MARIA objects; larger values add software sprites from ID 7.
 Fewer MARIA slots leave more RAM for program data.
 
+`SPRITE_DATA_TILES id, w, h, address` reads `w * h` tiles from left to
+right, then top to bottom. Each tile has eight bytes, one per pixel row.
+The tiles move, flip, and collide as one sprite. Each visible tile uses
+one MARIA slot. Budget four slots for a 2x2 sprite, plus one for each
+visible 8x8 sprite. The renderer assigns slots in ID order and skips a
+shape if its tiles exceed the remaining slots.
+
 With `@OPTION OUTPUT_TYPE cart-32k-ram`, `SPRITE_EXPAND` doubles either
-axis of a MARIA sprite, giving an 8x8, 16x8, 8x16, or 16x16 rectangle.
-The source data stays 8x8. Expanded patterns use `$7000-$7FFF` and follow
+axis of the whole sprite. Expanded patterns use `$7000-$7FFF` and follow
 the display-list buffering setting. Keep the displayed rectangle inside
 the 320x192 surface. Expansion persists when data changes and clears with
 `SPRITES_RESET`. The per-ID expansion queries report support.
@@ -396,23 +403,29 @@ persists when image data changes, and clears with `SPRITES_RESET`.
 
 Software positions move by pixels. Keep each positive-size
 shape, including expansion, inside the 320x192 surface. Visible software
-sprites can cover 64 cells in total, including overlapping cells. Glyphs 192 through 255
-are reserved for their composed images. Cartridge RAM `$4000-$47FF`
-holds the writable font; `$4800-$487F` holds saved cell codes and palettes.
+sprites compose their images in their own `n` glyphs each, where `n`
+comes from `@OPTION SOFT_SPRITE_GLYPHS n` (default 4). With `S` software
+sprites the blocks take glyphs `256 - n * S` through 255 in software ID
+order, and `n * S` can be at most 128. A shape covering more than `n`
+cells, including expansion, is not drawn. Cartridge RAM `$4000-$47FF`
+holds the writable font. Saved cell codes and palettes share `$4800-$487F`
+for up to 64 glyphs. Above 64, palettes move to `$4C68-$4CE7`.
 Palette and sprite updates use `$4880-$48A6`.
-Update buffers occupy `$48A8-$4E67` and `$5B00-$5F7F`.
+Update buffers occupy `$48A8-$4C67` and `$5B00-$5F7F`. A second font uses
+2 KB of page aligned RAM.
 
-`SPRITE_CAN_SET_SIZE(id)` is true for software IDs. Hardware IDs use 8x8 data.
+`SPRITE_CAN_SET_SIZE(id)` is true for software IDs, which accept pixel
+dimensions in `SPRITE_DATA`. Use `SPRITE_DATA_TILES` for hardware sprites
+larger than 8x8.
 
 `SPRITES_FLUSH` restores the old cells and draws behind sprites first,
-then foreground sprites, in ID order within each group. It prepares the
-update while the current image remains visible, then blanks the display
-while copying the result. Software changes appear during the flush,
-including when `SPRITE_DOUBLE_BUFFER` stages MARIA object changes for the
-next frame. `SPRITES_RESTORE` restores the
-background before drawing or scrolling it; the next flush redraws the
-sprites. Hiding, resetting, disabling sprites, and changing display mode
-also restore covered cells.
+then foreground sprites, in ID order within each group. The current image
+stays visible until the display switches to the completed update during
+vertical blank. This also applies when `SPRITE_DOUBLE_BUFFER` stages MARIA
+object changes for the next frame. `SPRITES_RESTORE` restores the background
+before drawing or scrolling it. The next flush redraws the sprites. Hiding,
+resetting, disabling sprites, and changing display mode also restore covered
+cells.
 
 `SPRITE_COLOR` selects shared palette 0 and sets its foreground color.
 `SPRITE_PALETTE` selects one of the eight shared MARIA palettes. Tile
@@ -447,7 +460,7 @@ next `SPRITES_FLUSH`.
 Positions start at 0 at the top left of the display and count display
 pixels. Sprite pixels match the display's pixels, so sprites are wider on
 160 pixel displays and each bitmap row is two scan lines tall. Hardware IDs
-keep their 8x8 data, multicolor mode, expansion, and flips; software IDs
+keep their tile shapes, multicolor mode, expansion, and flips. Software IDs
 keep their sizes. Palettes work as above.
 
 `SPRITE_PRIORITY id, 1` places the sprite behind the display's set
@@ -488,6 +501,10 @@ Hooks are no argument procedures called from the NMI; keep them short.
 rows, so only the frame hook is free in that display.
 
 ## Sound
+
+Embedded TIATracker version 1 projects (`.ttt`) use both TIA voices on
+all cartridge types. The project must match the selected video region.
+Start it with `AUDIO_PLAY` and call `FRAME_WAIT` once per frame.
 
 Default cartridges use two TIA voices with MIDI notes 60-95. POKEY
 cartridges use four voices with MIDI notes 48-95. Portable `PLAY_NOTE`,

@@ -777,7 +777,8 @@ Rules:
 - `@RESERVES $0090 TO $00FF` keeps the named bytes for your program,
   including both endpoints. The reservation applies whenever the program
   uses that `PROC`. Put it above `PROC MAIN` to reserve the range for
-  the whole program. Repeat it for separate ranges.
+  the whole program. Repeat it for separate ranges. Either address can be
+  a constant expression, such as `@RESERVES BUF TO BUF + $FF`.
 - Interrupt callbacks take no arguments. Install them using `ADDR(name)`
   and keep their work short and simple.
 - `@PERIODIC` runs after each `FRAME_WAIT`; `@PERIODIC IRQ` runs at each
@@ -798,7 +799,9 @@ Rules:
   argument is a constant. See [Compile time PROCs](#compile-time-procs).
 - `@COLD` marks a `PROC` that runs rarely, such as setup or title screen
   code. With `optimize=speed`, the compiler keeps calls made from it as
-  calls and does not copy it into its callers. On some targets it also
+  calls, does not copy it into its callers, and makes copies of it or of
+  what it calls for particular constant arguments only when that makes
+  the program smaller. On some targets it also
   shares repeated code inside it, as `optimize=size` does. This keeps
   speed builds smaller where speed does not matter.
 
@@ -879,11 +882,13 @@ ENDPROC
 CONST PAGE_SHIFT AS U8 = LOG2(256)
 CONST RAMP[15] AS U8
 BUILD_RAMP ADDR RAMP, 3
+BUF[15] AS U8
+BUILD_RAMP ADDR BUF, 2
 
 PROC MAIN
+    BUF[0] = 7
     A = LOG2(4096)          ' becomes the literal 12
     B = LOG2(W)             ' W is a variable, so this is a normal call
-    BUILD_RAMP ADDR BUF, 2  ' BUF is a DIM array, so this fills it at run time
 ENDPROC
 ```
 
@@ -901,6 +906,13 @@ call at file scope that receives `ADDR` of the array. The array starts
 zeroed and becomes ordinary `CONST` data once the builder has run. A
 builder may fill several arrays, and may pass their addresses on to other
 `@COMPTIME` PROCs.
+
+A builder can also set the starting values of a writable integer array.
+Declare the array with a fixed size and no initializer, then pass its
+`ADDR` to the builder at file scope before the first executable statement.
+The array starts zeroed, and the program can change the values the builder
+sets. To refill a writable array at run time, call the builder inside a
+`PROC`.
 
 A `@COMPTIME PROC` may use integer and REAL parameters and locals, local
 arrays, `IF`, `FOR`, `WHILE`, `DO`, `EXIT`, `CONTINUE`, `RETURN`, reads of
@@ -1030,6 +1042,22 @@ Change them in `crustybasic.config.toml`:
 bit-on-char = "#"
 bit-off-char = "-"
 ```
+
+`% PIXELS` stores one byte per pixel in a `U8` array. Use `.` or `0`
+for zero, `1` through `9` for those values, and `A` through `F` for
+10 through 15. Letters can be uppercase or lowercase.
+
+```basic
+CONST GEM[15] AS U8 = % PIXELS
+    .FF.
+    FAAB
+    BAA9
+    .99.
+END%
+```
+
+Keep the rows the same width. Bytes run left to right, then top to
+bottom. The first four bytes above are `0, 15, 15, 0`.
 
 `PACK N` combines each group of `N` rows into one integer instead of
 splitting rows into bytes. It aligns the bits to the right, with the
@@ -1765,6 +1793,11 @@ ENDASM
 `{NAME}` can also name an integer `CONST`. In that case, it becomes the
 calculated integer value. `STRING` and `REAL` constants are not allowed.
 
+On CPUs that use `#` for immediate loads, `lda {LIMIT}` reads memory at
+address `LIMIT`. Use `lda #{LIMIT}` to load the value. With `--show-warnings`,
+crustyBASIC warns when a plain load uses a byte constant as an address.
+Declare an intentional low address as `U16`.
+
 Inside a typed `PROC`, `{RETURN}` names its return value. A final
 unconditional `ASM` block that writes `{RETURN}` can provide the PROC's
 return value.
@@ -2006,6 +2039,12 @@ a target gets its own version of a routine just by adding a file, and
 every other target keeps the shared one. If neither exists the error
 names both.
 
+Use `ELSE NONE` to include nothing when the file is missing:
+
+```basic
+@INCLUDE "settings/{target}.cbi" ELSE NONE
+```
+
 All `@INCLUDE*` directive names and paths ignore letter case, so
 `@include`, `@INCLUDE_File`, and `"Common/Utils.cbi"` all work. Two files
 whose names differ only by case are an error, since there is no way to
@@ -2021,10 +2060,17 @@ ignore letter case.
 | `{family}` | Hardware family, or the target name when there is none. |
 | `{system}` | Full system name. |
 | `{program_name}` | Program filename without extension. |
+| `{program_title}` | Display title set by `@OPTION PROGRAM_TITLE` or taken from the filename. |
 | `{media}` | Media variant, such as `cart`, when the selected system has one. |
 | `{cpu}` | CPU name. |
 | `{mapper}` | Selected mapper name when one is active. |
 | `{version}` | crustyBASIC version string; always available. |
+
+By default, `{program_title}` treats spaces, underscores and hyphens as
+word breaks and capitalizes the first letter of each word. For
+`under_fire.cbs`, `{program_title}` gives `Under Fire` and `{program_name}`
+stays `under_fire`. To choose the exact spelling, use
+`@OPTION PROGRAM_TITLE "Under Fire!"`.
 
 Use a family include as a fallback:
 
@@ -2038,9 +2084,11 @@ Set options with `@OPTION` or `--set` on the command line. Some are
 available in only one of those places. Run `crustybasic options` to see
 the accepted forms and values.
 
-Options specific to one target use its name as a prefix. They are ignored
-when compiling for another target, and `OPTION_SET()` returns `FALSE` for
-them. Shared options keep their common names.
+An option with no prefix means the same thing on every target that
+supports it. An option for hardware that several targets share uses the
+chip name as a prefix, and an option for one target uses the target name.
+An option that does not apply to the target being built is ignored, and
+`OPTION_SET()` returns `FALSE` for it.
 
 ```basic
 @OPTION ARRAY_BASE 0
@@ -2061,6 +2109,7 @@ them. Shared options keep their common names.
 | `DIALECT`                        | dialect name                            | Apply that dialect's defaults to options you haven't set.                     |
 | `ROM`                            | ROM profile name                        | Select a ROM profile for targets that have one.                               |
 | `OUTPUT_TYPE`                    | output name                             | Select a build output such as `cart` or `disk`.                               |
+| `PROGRAM_TITLE`                  | quoted text                             | Set the display title used by `{program_title}`.                              |
 | `FILE_MEDIA`                     | `disk`, `tape`, `host`, `card`, `cdrom` | Choose the storage the file API uses when a path names no device.             |
 | `THROTTLE`                       | `0..65535`; some targets allow more     | Slow the program by adding delays. `0` disables it.                           |
 | `TILE_BACKEND`                   | `TILE_CELL`, `TILE_HARDWARE`, `TILE_BITMAP`, `TILE_KERNEL` | Choose how `TILE` draws.                                        |
@@ -2082,12 +2131,17 @@ them. Shared options keep their common names.
 | `STARTUP`                        | startup name                            | Select a startup provided by the target. It may also set `START_PROGRAM` and `START_CODE`. |
 | `MEMORY_REGION`                  | target region name                      | Add a named target memory region. Repeating the option adds more regions.     |
 | `MEMORY_ACTION`                  | target action name                      | Enable a setup action provided by the target.                                 |
-| `REGION`                         | `REGION_NTSC`, `REGION_PAL`             | Pick timing/frequency tables. Default is NTSC.                                |
+| `REGION`                         | `REGION_NTSC` or `REGION_PAL`, optionally followed by `TRUE` or `FALSE` | Pick timing and frequency tables. Default is NTSC. |
 | `INLINE_ASM`                     | `TRUE`, `FALSE`                         | Allow `ASM ... ENDASM`.                                                       |
 | `ARRAY_BASE`                     | `0`, `1`                                | First array index.                                                            |
 | `TEXT_ENCODING`                 | `UPPER_CASE`, `MIXED_CASE`               | Select source text encoding. Does not change the screen character set. See the target page for availability and defaults. |
 | `FOLD_LOWERCASE_TO_UPPERCASE`    | `TRUE`, `FALSE`                         | Use uppercase target characters for lowercase ASCII text.                     |
 | `USE_LINE_NUMBERS`               | `TRUE`, `FALSE`                         | Require line numbers. Complete listings are recognized automatically.         |
+
+By default, PAL builds add `-pal` before the file extension and NTSC builds
+keep the original filename. Use `@OPTION REGION REGION_PAL FALSE` to keep
+the original filename with PAL timing. Use `TRUE` to add the region suffix
+for either region, as in `@OPTION REGION REGION_NTSC TRUE` for `-ntsc`.
 
 Some targets define more `@OPTION` names. Their target pages list them.
 
@@ -2221,6 +2275,7 @@ Available dialects:
 | Dialect | Use for |
 | --- | --- |
 | `crustybasic` | crustyBASIC source. This is the default. |
+| [`tenliner`](10LINER.md) | Short statements and game API calls for numbered listings. |
 | `applesoft_basic` | Applesoft BASIC listings for Apple II. |
 | `integer_basic` | Apple Integer BASIC listings for Apple II. |
 | `atari_basic` | Atari BASIC listings for Atari 8 bit systems. |

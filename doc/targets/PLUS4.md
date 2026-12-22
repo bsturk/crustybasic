@@ -107,9 +107,19 @@ pixel distances, including one pixel. A multicolor pixel spans two hires
 dots horizontally. Move one axis per call and cross at most one cell boundary.
 
 `SCROLL_BEGIN_REGION x, y, columns, rows, axes` scrolls a cell rectangle
-while keeping cells outside it fixed. Regions move by whole cells;
-read `SCROLL_X_GRANULARITY` and `SCROLL_Y_GRANULARITY` for the pixel
-steps. Edge refill coordinates are relative to the region.
+while keeping cells outside it fixed. Edge refill coordinates are relative
+to the region. A full width region can scroll sideways one pixel at a
+time. It shows 38 columns while the rows above and below it keep 40.
+Narrower regions move sideways one cell at a time. Vertical moves go a
+whole row at a time. Read `SCROLL_X_GRANULARITY` and `SCROLL_Y_GRANULARITY`
+for the steps in pixels.
+
+Full width character regions are shown from two screens, the program's
+and the one at `$6000-$67FF`, swapped at the top and bottom of the region,
+so the rows outside it keep their cells and colors. The region is copied a
+column sideways over the moves between two cell crossings, so one pixel per
+frame keeps an even frame cost. Bitmap regions, and character regions
+narrower than the screen, move in place.
 
 The backing screen is 40x25 cells; enabling both axes gives a 38x24 cell
 view. Cell scrolling uses a second screen at `$6000-$67FF`, reserved
@@ -213,6 +223,19 @@ immediately when `SPRITE_DOUBLE_BUFFER` is false.
 
 ## Sound
 
+`@INCLUDE_AUDIO` accepts TEDMUSIC version 0 PRGs with direct
+init and play addresses, zero song flags and one update per video frame.
+Use the matching video region, select a song with `AUDIO_PLAY(song)` and
+call `FRAME_WAIT` to advance playback. Load only trusted music whose code
+and writable state fit the declared payload in `$1010-$7FFF`. The player
+must preserve system and program workspace.
+
+To play from disk, use `@INCLUDE_AUDIO` with `DISK` to reserve the
+tune's load addresses. `AUDIO_LOAD(path$)`
+accepts a prepared CBA whose segments fit those reservations. It keeps
+the original bytes in the heap so each `AUDIO_PLAY` starts with a fresh
+copy. `AUDIO_UNLOAD` frees the copy in the heap.
+
 TED has two sound voices with a shared master volume. Timed notes and
 rests use KERNAL jiffy ticks. `FRAME_WAIT` and timed status queries
 service their durations. A new note or `SOUND_OFF` cancels the previous
@@ -263,9 +286,10 @@ Both skip the two address bytes and load the remaining file through
 KERNAL LOAD. They return zero on success or the KERNAL error code,
 without running the loaded code.
 
-File channels run from 1 to 15. `FILE_OPEN` uses disk device 8, and the
-KERNAL allows up to 10 files open at once. Plus/4 specific opens can choose
-another device or secondary address.
+File channels run from 1 to 15. The KERNAL allows up to 10 files open
+at once. `FILE_OPEN` defaults to disk device 8. `FILE_DEVICE 9` selects
+drive 9 and `FILE_DEVICE 8` switches back. `FILE_OPEN_NATIVE` takes its
+own device number and secondary address.
 
 The lower KERNAL channel helpers are also callable by target-specific
 programs: `OPEN_CH`, `CLOSE_CH`, `GET_CH`, `PUT_CH`, `PRINT_CH_STR`,

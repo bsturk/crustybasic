@@ -22,9 +22,11 @@ the selected bank for screen memory.
 | System | Machine | Notes |
 | --- | --- | --- |
 | `apple2.plus` | Apple II Plus | Applesoft ROM, `REAL` supported. |
+| `apple2.mockingboard` | Apple II Plus compatible with a Mockingboard | Three channel PT3 music. |
 | `apple2.int` | Original Apple II | Integer BASIC ROM. No `REAL`. |
 | `apple2.e` | Apple //e | Default. Adds lowercase and 80-column softswitches. |
 | `apple2.c` | Apple //c | IIe features plus mouse input. |
+| `apple2.mockingboard4c` | Apple //c with an internal Mockingboard 4c | Three channel PT3 music. |
 
 `CAN_USE_UNDOCUMENTED_OPCODES` is `TRUE` for `apple2.plus` and
 `apple2.int`. The IIe and IIc profiles use the documented instruction set
@@ -50,7 +52,7 @@ then moves to `START_CODE`. This output requires 64 KB with a language
 card. Copy generated companion files beside it as type `BIN`; their
 names use up to 15 uppercase letters, digits, and dots.
 
-Choose `dos33` for `APPLE_DOS_COMMAND`. The `nodos`
+Choose `dos33` for `DOS_COMMAND`. The `nodos`
 output keeps ROM services, including Applesoft math where available.
 
 ## Basics
@@ -100,8 +102,8 @@ Sprites whose position, color, and shape bytes match the hidden page are
 left alone. Changing raw shape bytes in place is supported.
 
 HGR speed builds cache single tile sprites at their current horizontal alignment
-and combine overlapping moves when their colors match. Each configured sprite
-slot reserves a 24 byte cache and a 24 byte saved copy per screen page.
+and combine overlapping moves when their colors match. With page flipping,
+each sprite slot reserves 24 bytes per page for the original and shifted rows.
 Changing shape bytes or horizontal alignment refreshes the cache.
 Larger tiled sprites, default builds, and size builds use compact shift
 routines. Page flipping remains a separate choice.
@@ -192,6 +194,10 @@ preserves the tile's full shape.
 Hi-res mixed mode uses page 1. Because that page occupies `$2000-$3FFF`,
 hi-res mixed display programs must fit below `$2000` or use
 `@OPTION START_CODE $6000` to load above both hi-res pages.
+
+In `DLGR` and `DHGR_COLOR`, `PLOT(x, y, color)` selects the foreground
+color and keeps the current background. In `DHGR_MONO` it draws with the
+foreground set by `COLOR`.
 
 `DHGR_MONO` uses individual 560 dot bits and is intended for a monochrome
 display. A composite color display interprets the same memory as double hires
@@ -340,26 +346,26 @@ pushbuttons.
 `MOUSE_X` and `MOUSE_Y` read an AppleMouse card or the IIc mouse port.
 `MOUSE_POSITION X, Y` sets its position; `MOUSE_BUTTON(0)` and bit 0 of
 `MOUSE_STATE` read the button. The first mouse call searches slots 7 through 1
-for mouse firmware. `APPLE_MOUSE_ENABLE SLOT` selects and initializes a
+for mouse firmware. `MOUSE_CARD_ENABLE SLOT` selects and initializes a
 particular slot. Programs draw their own pointer.
 
 On the original Apple II and II Plus, initialize the mouse before drawing:
 the card's initialization clears hi-res page 1.
 
-The IIc serial interface uses `APPLE_SERIAL_PRINTER` (port 1) and
-`APPLE_SERIAL_MODEM` (port 2). `APPLE_SERIAL_OPEN PORT, BAUD` selects eight
+The IIc serial interface uses `ACIA_PRINTER` (port 1) and
+`ACIA_MODEM` (port 2). `ACIA.OPEN PORT, BAUD` selects eight
 data bits, one stop bit, and no parity. Baud selectors are
-`APPLE_SERIAL_BAUD_300`, `APPLE_SERIAL_BAUD_1200`, `APPLE_SERIAL_BAUD_2400`,
-`APPLE_SERIAL_BAUD_4800`, `APPLE_SERIAL_BAUD_9600`, and `APPLE_SERIAL_BAUD_19200`.
+`ACIA_BAUD_300`, `ACIA_BAUD_1200`, `ACIA_BAUD_2400`,
+`ACIA_BAUD_4800`, `ACIA_BAUD_9600`, and `ACIA_BAUD_19200`.
 
-`APPLE_SERIAL_READY(PORT)` reports whether input is available.
-`APPLE_SERIAL_READ_BYTE(PORT)` waits for input and returns one byte;
-`APPLE_SERIAL_WRITE_BYTE PORT, BYTE` waits for the transmitter and sends it.
-Both preserve all eight bits. `APPLE_SERIAL_CLOSE PORT` disables the port.
+`ACIA.READY(PORT)` reports whether input is available.
+`ACIA.READ_BYTE(PORT)` waits for input and returns one byte.
+`ACIA.WRITE_BYTE PORT, BYTE` waits for the transmitter and sends it.
+Both preserve all eight bits. `ACIA.CLOSE PORT` disables the port.
 
-`APPLE_SERIAL_STATUS(PORT)` returns the hardware status. Test it with
-`APPLE_SERIAL_PARITY_ERROR`, `APPLE_SERIAL_FRAMING_ERROR`,
-`APPLE_SERIAL_OVERRUN`, `APPLE_SERIAL_RX_READY`, and `APPLE_SERIAL_TX_READY`.
+`ACIA.STATUS(PORT)` returns the hardware status. Test it with
+`ACIA_PARITY_ERROR`, `ACIA_FRAMING_ERROR`,
+`ACIA_OVERRUN`, `ACIA_RX_READY`, and `ACIA_TX_READY`.
 
 Capability summary:
 
@@ -398,12 +404,13 @@ can occupy PB2 and interfere with the second joystick.
 
 ## Timing
 
-By default, `TICKS` counts `FRAME_WAIT` calls at 60 Hz.
+By default, `TICKS` counts `FRAME_WAIT` calls. `TICKS_HZ` is 60 for NTSC
+and 50 for PAL.
 
 `@OPTION APPLE2_CLOCK_SLOT 4` selects a Mockingboard clock in slot 4.
 Use the slot containing the card. The clock uses the first VIA's timer 1
 and starts on the first `TICKS`, `TICKS_RESET`, or `TIMER_START` call.
-It advances at 60 Hz without frame waits, and `TICKS_FREE_RUNNING` is
+It advances at `TICKS_HZ` without frame waits, and `TICKS_FREE_RUNNING` is
 `TRUE`. `FRAME_COUNTER` continues to count frame waits separately.
 
 With the clock selected, `TIMER_START` and `TIMER_STOP` measure elapsed
@@ -415,15 +422,16 @@ settings when the program ends. Disabling interrupts delays clock updates;
 several ticks can become one update during disk calls or other code that
 keeps interrupts disabled.
 
-On `apple2.e` and `apple2.c`, `FRAME_WAIT` synchronizes with vertical
+On the IIe and IIc systems, `FRAME_WAIT` synchronizes with vertical
 blanking using the handler for that system. On `apple2.plus` and `apple2.int`,
-`FRAME_WAIT` uses an approximate 60 Hz software delay.
+`FRAME_WAIT` uses a software delay for the selected region.
 
 ## Sound
 
-`SOUND_NOTE_BLOCKING` is `TRUE` for stock speaker notes on the II,
-II Plus, and IIc. It is `FALSE` on the IIe, which queues notes for frame
-waits, and after `MOCKINGBOARD_ENABLE` selects the sound card.
+Stock speaker notes play before `PLAY_NOTE` returns. On the IIe, the first
+`FRAME_WAIT` switches subsequent notes to queued playback during frame
+waits. `SOUND_NOTE_BLOCKING` is `TRUE` for synchronous speaker playback
+and `FALSE` for queued playback or an enabled Mockingboard.
 
 Portable sound uses the speaker until a sound card is enabled. A standard
 Mockingboard provides two AY sound chips and six voices. Enable it with
@@ -499,15 +507,34 @@ interface, so both are 6 even before the card is enabled.
 `AMPLITUDE_A`, `AMPLITUDE_B`, `AMPLITUDE_C`, `ENVELOPE_FINE`,
 `ENVELOPE_COARSE`, and `ENVELOPE_SHAPE` under the same namespace.
 
-Prepared audio uses the built-in speaker, including when a Mockingboard
-is enabled. `@INCLUDE_AUDIO` converts mono or stereo PCM WAV files with
+The standard Apple II systems play prepared WAV audio through the speaker. `@INCLUDE_AUDIO` converts mono or stereo PCM WAV files with
 8 or 16 bit samples. Playback uses 16 volume levels through pulse widths;
 8 kHz WAV files fit the speaker's playback timing.
 
-`AUDIO_LOAD` accepts an embedded asset address or a disk filename. File
-loads read the complete asset into RAM. `AUDIO_PLAY` returns when playback
-finishes and takes over portable sound. `AUDIO_STOP` retains the asset for
-replay, and `AUDIO_UNLOAD` releases its file buffer.
+`AUDIO_LOAD` accepts an embedded asset address or the filename of a
+prepared CBA file. File loads read the complete asset into RAM.
+`AUDIO_PLAY` takes over portable sound and returns when playback finishes.
+`AUDIO_STOP` retains the asset for replay, and `AUDIO_UNLOAD` releases
+its file buffer.
+
+`apple2.mockingboard` and `apple2.mockingboard4c` play three channel
+ProTracker 3 modules. On DOS 3.3 and ProDOS, load a binary module with
+`AUDIO_LOAD("TUNE.PT3")`. Both systems also accept embedded assets and
+CBA files prepared with `@INCLUDE_AUDIO`. File loads copy the module
+into RAM for playback and replay.
+
+`AUDIO_PLAY` returns immediately on both systems. On `apple2.mockingboard`,
+the card advances the music at 50 Hz using its timer. On
+`apple2.mockingboard4c`, call `FRAME_WAIT` once per video frame to keep
+the same tempo. Use the default frame clock (`APPLE2_CLOCK_SLOT 0`) on
+the IIc.
+
+Playback defaults to slot 4. Use `MOCKINGBOARD_ENABLE SLOT` before
+`AUDIO_PLAY` to match the card setting. Enabling a 4c in slot 4 takes over
+the addresses used by the original IIc mouse and interrupt firmware.
+
+`AUDIO_STOP` silences the card and keeps the tune for replay.
+`AUDIO_UNLOAD` also frees its buffer.
 
 ## Files
 
@@ -520,6 +547,9 @@ Sequential read, write, append, update, and directory listing are supported.
 Update mode reads and writes an existing file using one shared position.
 A directory listing returns one catalog name per line.
 File channels run from 0 to 15, and DOS 3.3 allows 3 files open at once.
+
+DOS 3.3 uses its current drive by default. `FILE_DEVICE 1` and
+`FILE_DEVICE 2` select a drive in the current slot.
 
 `FILE_OPEN` uses DOS binary files and manages their address and length
 header. Byte and string operations preserve all eight bits, including
@@ -552,11 +582,11 @@ filename. The channel reports the result through `FILE_STATUS`.
 | `FILE_COMMAND_RENAME` | 9 |
 | `FILE_COMMAND_VERIFY` | 12 |
 
-Target-specific helpers are also callable: `APPLE_DOS_COMMAND`,
-`APPLE_DOS_OPEN`, `APPLE_DOS_CLOSE`, `APPLE_DOS_READ_SELECT`,
-`APPLE_DOS_WRITE_SELECT`, `APPLE_DOS_INPUT_RESTORE`,
-`APPLE_DOS_OUTPUT_RESTORE`, `APPLE_DOS_READ_RAW_BYTE`, and
-`APPLE_DOS_WRITE_RAW_BYTE`. These are DOS 3.3 text-file helpers.
+Target-specific helpers are also callable: `DOS_COMMAND`,
+`DOS_OPEN`, `DOS_CLOSE`, `DOS_READ_SELECT`,
+`DOS_WRITE_SELECT`, `DOS_INPUT_RESTORE`,
+`DOS_OUTPUT_RESTORE`, `DOS_READ_RAW_BYTE`, and
+`DOS_WRITE_RAW_BYTE`. These are DOS 3.3 text-file helpers.
 
 End text records with byte `13` before closing or switching output.
 
@@ -566,6 +596,10 @@ The `prodos` output supports read, write, append, update, and directory
 channels through ProDOS. Channels run from 0 to 15, with eight files
 open at once. Paths can be absolute or relative to the launched program's
 directory. An empty directory path lists that directory, one name per line.
+
+`FILE_DEVICE 1` and `FILE_DEVICE 2` set the ProDOS prefix to the root of
+the volume in the corresponding slot 6 drive. Absolute paths keep their
+own volume.
 
 Byte and string operations preserve all eight bits, including zero.
 Text lines end with byte `13`. Write mode replaces the file contents;

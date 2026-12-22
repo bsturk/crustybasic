@@ -78,12 +78,12 @@ the selected system.
 | Mode | BIOS mode | Size | Colors | Row bytes | Bitmap base |
 | --- | --- | --- | --- | --- | --- |
 | `CELL` | 3 | 80x25 | 16 | 0 | text memory |
-| `PCJR_TANDY_GRAPHICS_4` | 4 | 320x200 | 4 | 80 | `$B800` |
-| `PCJR_TANDY_GRAPHICS_5` | 5 | 320x200 | 4 | 80 | `$B800` |
-| `PCJR_TANDY_GRAPHICS_6` | 6 | 640x200 | 2 | 80 | `$B800` |
-| `BITMAP_LORES`, `PCJR_TANDY_GRAPHICS_8` | 8 | 160x200 | 16 | 80 | `$B800` |
-| `BITMAP_HIRES`, `PCJR_TANDY_GRAPHICS_9` | 9 | 320x200 | 16 | 160 | `$B800` |
-| `PCJR_TANDY_GRAPHICS_10` | `0Ah` | 640x200 | 4 | 160 | `$B800` |
+| `TGA_GRAPHICS_4` | 4 | 320x200 | 4 | 80 | `$B800` |
+| `TGA_GRAPHICS_5` | 5 | 320x200 | 4 | 80 | `$B800` |
+| `TGA_GRAPHICS_6` | 6 | 640x200 | 2 | 80 | `$B800` |
+| `BITMAP_LORES`, `TGA_GRAPHICS_8` | 8 | 160x200 | 16 | 80 | `$B800` |
+| `BITMAP_HIRES`, `TGA_GRAPHICS_9` | 9 | 320x200 | 16 | 160 | `$B800` |
+| `TGA_GRAPHICS_10` | `0Ah` | 640x200 | 4 | 160 | `$B800` |
 
 This table applies to `tandy1000.exe`.
 
@@ -93,11 +93,11 @@ This table applies to `tandy1000.exe`.
 
 | Mode | Hardware mode | Size | Colors | Row bytes | Bitmap base |
 | --- | --- | --- | --- | --- | --- |
-| `BITMAP_HIRES`, `TANDY_GRAPHICS_640_16` | direct Video II setup | 640x200 | 16 | 320 | `$A000` |
-| `PCJR_TANDY_GRAPHICS_9` | BIOS mode 9 | 320x200 | 16 | 160 | `$B800` |
+| `BITMAP_HIRES`, `TGA_GRAPHICS_640_16` | direct Video II setup | 640x200 | 16 | 320 | `$A000` |
+| `TGA_GRAPHICS_9` | BIOS mode 9 | 320x200 | 16 | 160 | `$B800` |
 
 The 640x200x16 mode has no stock BIOS mode number. The
-`TANDY_GRAPHICS_640_16` name is a descriptive crustyBASIC target API
+`TGA_GRAPHICS_640_16` name is a descriptive crustyBASIC target API
 name. The TANDY11 BIOS extension called the same hardware setup mode
 11, but that number is not part of the Tandy BIOS.
 
@@ -110,12 +110,12 @@ current width, height, row byte, and bitmap base metadata. The Video II
 system restores the normal controller state before selecting a BIOS
 mode.
 
-`PCJR_TANDY_GRAPHICS_*` names are nonportable and only meaningful for the
-PCjr/Tandy graphics provider. `PCJR_TANDY_GRAPHICS_8` and
-`PCJR_TANDY_GRAPHICS_9` are alternate spellings of `BITMAP_LORES` and
+`TGA_GRAPHICS_*` names are nonportable and only meaningful for the
+PCjr/Tandy graphics provider. `TGA_GRAPHICS_8` and
+`TGA_GRAPHICS_9` are alternate spellings of `BITMAP_LORES` and
 `BITMAP_HIRES` on `tandy1000.exe`. On `tandy1000.II`, mode 9 remains the
 explicit 320x200x16 mode. `BITMAP_HIRES` and
-`TANDY_GRAPHICS_640_16` both select 640x200x16 and report
+`TGA_GRAPHICS_640_16` both select 640x200x16 and report
 `BITMAP_HIRES` as `DISPLAY_MODE`.
 
 If a program changes video modes directly with inline assembly, the
@@ -125,7 +125,7 @@ path for cases where the hardware mode was already changed.
 
 Drawing colors are masked to the active mode: 0 through 1 in 2 color
 modes, 0 through 3 in 4 color modes, and 0 through 15 in 16 color
-modes. Every mode except `PCJR_TANDY_GRAPHICS_10` writes and reads
+modes. Every mode except `TGA_GRAPHICS_10` writes and reads
 pixels directly in its page; mode `0Ah` uses BIOS pixel calls. Building
 with `--set optimize=size` uses the smaller BIOS calls where the BIOS
 supports the mode. Video II 640x200x16 drawing always writes the bitmap
@@ -270,7 +270,7 @@ and paddle reads return the raw axis value.
 
 ## Sound
 
-Portable sound source numbers are zero based:
+Programs start with the built in sound sources. Voice numbers are zero based.
 
 | Source | `tandy1000.exe` | `tandy1000.II` |
 | --- | --- | --- |
@@ -286,9 +286,11 @@ have independent volume from 0 through 15. Source 4 programs PIT channel
 2 and has on or off volume only. The PIT signal passes through the Tandy
 sound mixer, so it can play with the PSG sources.
 
-`tandy1000.exe` reports `SOUND_VOICES = 5`.
-`tandy1000.II` reports `SOUND_VOICES = 6`.
-The note range is 45 through 95 on both systems.
+The built in note range is 45 through 95. With a Sound Blaster selected,
+portable sound uses its nine FM voices. `SOUND_VOICES` reports this
+maximum on both systems. `SOUNDBLASTER_DISABLE` restores the built in
+voices. See [Sound Blaster](DOS16.md#sound-blaster) for card settings
+and instrument control.
 
 On `tandy1000.II`, source 5 supports `SOUND_SHAPE_PULSE`,
 `SOUND_SHAPE_SAW` for the hardware ramp, and
@@ -301,8 +303,10 @@ as the PCjr. They are documented under [PCjr Sound](PCJR.md#sound).
 
 ## Audio
 
-Prepared sample playback is available on `tandy1000.II`. It is not
-available on `tandy1000.exe`.
+Both systems play embedded WAV assets through an enabled Sound Blaster.
+Sample playback and FM notes can run together on the card.
+
+On `tandy1000.II`, embedded samples use the Video II DAC at startup.
 
 - `AUDIO_PLAYBACK_MODEL = AUDIO_PLAYBACK_AUTOMATIC` - the BIOS uses DMA
   and playback continues after `AUDIO_PLAY` returns.
@@ -337,3 +341,12 @@ Frame waits poll the vertical retrace status bit at `3DAh` with a
 timeout. The runtime tick source is the BIOS tick count at `0040:006C`.
 The true rate is about 18.2065 Hz, and the midnight reset is compensated
 for one crossing.
+
+## Command Line
+
+`ARG` and `ARG_COUNT` read the command tail DOS keeps for the program,
+up to 127 characters. In QBasic listings, `COMMAND$` returns the
+arguments in uppercase, separated by single spaces.
+
+`ARG_PROGRAM` returns the full path DOS loaded the program from, such as
+`C:\GAMES\FOOBAR.EXE`, on DOS 3 and later. On DOS 2 it returns `""`.

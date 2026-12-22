@@ -86,8 +86,8 @@ three foreground colors per palette. Palette areas cover 16x16 pixels; align
 logical tiles to that grid when adjacent tiles use different palettes.
 `FORMAT mono` produces single color shapes. Imports use patterns `96`..`127`
 and `192`..`255`, leaving `128`..`191` for hardware sprite shapes. With
-software sprite slots enabled, imports use `96`..`127` and software shapes
-use `192`..`255`.
+software sprite slots enabled, software shapes take the last
+`SOFT_SPRITE_GLYPHS` patterns per software sprite and imports use the rest.
 
 ## Images
 
@@ -144,7 +144,8 @@ Both scroll granularities are one pixel.
 `SCROLL_MOVE DX, DY` accepts signed pixel steps. Move one axis per call
 and cross at most one 8x8 cell boundary. Fill the returned edge with
 `SCROLL_CELL_PUTC` or `SCROLL_CELL_COLUMN`, then call `SCROLL_PRESENT`.
-Presentation waits for queued writes and applies the position at vblank.
+Presentation applies the position in the vblank that writes the last
+queued cells.
 
 The backing grid is 32x30 cells. An enabled horizontal axis reports a
 31-column view; an enabled vertical axis reports a 29-row view. The
@@ -218,9 +219,12 @@ hardware sprites.
 Software sprites support horizontal and vertical flips.
 Software positions refer to the first nametable and move by pixels.
 Use positive dimensions and keep the whole shape inside the 256x240 area.
-Visible software shapes share 64 generated tiles, using one per covered
-cell. They occupy tiles `192`..`255` in the background pattern table;
-keep other artwork below `192` when it uses the same table.
+Each software sprite draws into its own `n` tiles of the background
+pattern table, where `n` comes from `@OPTION SOFT_SPRITE_GLYPHS n`
+(default 4). With `S` software sprites the blocks take tiles
+`256 - n * S`..`255` in software ID order, and `n * S` can be at most 64.
+Each covered cell takes one tile; a shape covering more than `n` cells is
+not drawn. Keep other artwork below the blocks when it uses the same table.
 
 `SPRITE_COLOR` selects a background palette and sets its first foreground
 color. `SPRITE_PALETTE` selects background palette `0`..`3` for software IDs.
@@ -229,9 +233,11 @@ background and hardware sprite palettes. Background palettes are shared
 across 16x16 pixel regions.
 
 `SPRITES_FLUSH` restores old backgrounds and draws visible software shapes
-in ID order. Software refresh blanks rendering while background tiles
-change. `SPRITES_RESTORE` restores backgrounds before other drawing.
-`SPRITE_HIT` compares visible sprite rectangles across both kinds.
+in ID order. Speed builds redraw only the software sprites that changed
+and the ones sharing cells or palette groups with them. Software refresh
+blanks rendering while background tiles change. `SPRITES_RESTORE`
+restores backgrounds before other drawing. `SPRITE_HIT` compares visible
+sprite rectangles across both kinds.
 
 Variable IDs select hardware or software at each call. Speed builds can
 resolve constant IDs directly. A known `BIND PROC` selects a direct handler
@@ -381,10 +387,25 @@ PPU updates that blank rendering also pause line callbacks.
 `@INCLUDE_AUDIO` converts WAV files to aligned DMC assets. Load the
 generated `NAME_AUDIO` with `AUDIO_LOAD ADDR NAME_AUDIO`, then use
 `AUDIO_PLAY`, `AUDIO_STOP`, and `AUDIO_UNLOAD`. Playback runs independently
-and leaves the four note voices available. Stop retains the sample for
-replay; unload releases it.
+on the DMC channel. During a sample, use `PLAY_NOTE` and `SOUND_OFF` on
+voices 0 through 3. `SOUND_ALL_OFF` also stops the sample.
+`AUDIO_STOP` keeps the sample for replay and `AUDIO_UNLOAD` releases it.
 
 DMC payloads occupy fixed ROM at `$C000` or above. For NROM, select
 `@OPTION START_CODE $C000`; banked cartridges use their fixed window.
 Keep prepared assets outside switched bank blocks. Samples contain at
 most 4081 bytes and use the selected NTSC or PAL playback rates.
+
+## Prepared music
+
+`@INCLUDE_AUDIO` accepts FamiStudio 4.5.0 text exports with FamiStudio
+tempo and pattern grooves. Use up to 17 songs with two pulse channels,
+triangle and noise. Instruments support volume, duty, arpeggio and
+absolute pitch envelopes. The project's PAL setting must match `REGION`.
+
+Keep the music in fixed ROM. Load it with `AUDIO_LOAD ADDR NAME_AUDIO`
+and select a one based song with `AUDIO_PLAY(SONG)`. Playback follows the
+song's loop point and advances during vertical blank while BASIC runs.
+FamiStudio music owns all four note voices, so the NES reports
+`AUDIO_SOUND_SHARED = FALSE`. Use the note voices again after `AUDIO_STOP`
+or `AUDIO_UNLOAD`.

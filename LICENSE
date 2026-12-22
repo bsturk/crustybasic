@@ -1,0 +1,25 @@
+crustyBASIC License
+Copyright (c) 2026 Brian Sturk (telengard)
+
+You may download, install, and use crustyBASIC for free to make any kind
+of software, including software you sell.
+
+You own the code you write and may share or sell your programs on your
+own terms. When crustyBASIC includes its own startup code, runtime, math
+routines, or APIs in your assembly or binaries, you and your recipients
+may use, copy, modify, sublicense, distribute, and sell that code as
+part of your programs. This permission is worldwide, perpetual, and
+irrevocable. No royalties or attribution are required.
+
+You may copy and adapt crustyBASIC example code for your own projects
+and distribute or sell them in source or compiled form without royalties
+or attribution. Third party code and assets carry their own licenses.
+
+Please get permission from the me before redistributing crustyBASIC itself. 
+This includes sharing, mirroring, bundling, or selling its source, binaries, 
+tools, libraries, documentation, or release archives, in whole or in part.
+
+crustyBASIC is provided "as is", without express or implied warranty,
+including warranties of merchantability, fitness for a particular purpose,
+and noninfringement. To the extent permitted by law, the copyright holders
+are not liable for claims, damages, or losses arising from its use.

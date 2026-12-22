@@ -2,6 +2,7 @@
 
 Use `@OPTION TARGET zxspectrum` for the ZX Spectrum 48K target.
 Use `@OPTION SYSTEM zxspectrum.128k` for the Spectrum 128.
+Use `@OPTION SYSTEM zxspectrum.next` for the ZX Spectrum Next.
 
 Use `@OPTION DIALECT sinclair_basic` for line-numbered Sinclair BASIC
 source. The dialect selects the Spectrum target automatically.
@@ -22,11 +23,11 @@ Shared runtime calls are documented in the [API reference](../API.md).
 
 | Item | Value |
 | --- | --- |
-| System | `zxspectrum.48k` or `zxspectrum.128k` |
-| CPU | Zilog Z80 |
+| System | `zxspectrum.48k`, `zxspectrum.128k`, or `zxspectrum.next` |
+| CPU | Z80 on 48K and 128K, Z80N on Next |
 | Output | `.tap` tape image, or `.tzx` and raw `.bin` |
 | Code start | `$8000` |
-| Program RAM top | `$FF58` on 48K, `$BFE0` on 128K |
+| Program RAM top | `$FF58` on 48K, `$BFE0` on 128K and Next |
 | Text area | 32 columns by 22 rows |
 | Bitmap | 256 by 192 at `$4000` |
 | Attributes | 32 by 24 at `$5800` |
@@ -36,7 +37,7 @@ Shared runtime calls are documented in the [API reference](../API.md).
 The default `.tap` image holds a BASIC loader followed by the machine
 code, so `LOAD ""` starts the program. The loader lowers RAMTOP to protect
 the code while loading, then sets it to one below the program RAM top
-(`$FF57` on 48K, `$BFDF` on 128K) and starts the code at `$8000`.
+(`$FF57` on 48K, `$BFDF` on 128K and Next) and starts the code at `$8000`.
 Select `.tzx` with `@OPTION OUTPUT_TYPE tzx` or `--set output-type=tzx`.
 
 On the 128, load through the Tape Loader menu or 128 BASIC to keep RAM
@@ -84,11 +85,49 @@ The mapper owns all five data banks; `EXTMEM_AVAILABLE()` returns `0`.
 
 `RAM_PAGE bank` maps a physical bank from 0 through 7 at
 `$C000`. `RAM_PAGE()` returns the mapped bank.
-`ZXSPECTRUM_RAM_WINDOW` and `ZXSPECTRUM_RAM_BANK_BYTES` give the window
+`MMU_RAM_WINDOW` and `MMU_RAM_BANK_BYTES` give the window
 address and bank size. Restore the shadow bank before drawing to page 1
 after changing the mapping directly. Run manual page switching and shadow
 screen drawing from fixed code, restoring the caller's page before returning
 to banked code.
+
+### ZX Spectrum Next
+
+In the NextZXOS Browser, load the TAP in 128K mode with Next hardware
+enabled. The Next profile uses the Spectrum 128 memory layout, shadow
+screen, and three AY voices, including Sinclair BASIC `PLAY`.
+
+`SPEED_SET` accepts `SPEED_3_5_MHZ`, `SPEED_7_MHZ`, `SPEED_14_MHZ`,
+or `SPEED_28_MHZ` (indices 0 through 3).
+`SPEED_NORMAL` selects 3.5 MHz, the clock rate of the original 48K
+Spectrum. `SPEED_TURBO` selects 28 MHz.
+`SPEED_GET()` returns the actual speed index. `SPEED_DETECT()` returns
+the same index on the Next or `SPEED_NONE` when the probe finds no Next.
+
+`NEXTREG.READ(reg)` reads a hardware register and `NEXTREG.WRITE reg, value`
+writes one. Register numbers include `NEXTREG.MACHINE_ID`,
+`NEXTREG.CORE_VERSION`, `NEXTREG.CPU_SPEED`, and
+`NEXTREG.DISPLAY_CONTROL_1`. Use
+`@IF DEFINED(CHIP_NEXTREG) THEN` for Next specific code.
+
+`SCROLL_SETUP(SCROLL_TYPE_HW)` selects hardware scrolling. `SCROLL_BEGIN`,
+or a region covering all 32 by 24 cells, then moves the whole screen in
+hardware. The view is 31 columns wide with horizontal scrolling and 23 rows
+high with vertical scrolling; the column and row past the view receive new
+cells and show the border color. Colors move with every pixel.
+`SCROLL_CELL_PUTC` draws straight to the screen, and `SCROLL_CLOSE` returns
+the screen to its normal position. A smaller region scrolls in software.
+
+Sprites are hardware sprites. `SPRITE_DATA`, `SPRITE_DATA_8X8`, and
+`SPRITE_DATA_TILES` take the same 8 by 8 tiles as the other models. Set bits
+show the sprite color and clear bits are transparent. Each 16 by 16 part of
+a shape uses one hardware sprite, and each sprite ID owns
+`128 / SPRITE_COUNT` of them, 16 with the default eight sprites.
+`SPRITE_COLOR` accepts colors 0 through 15, with 8 through 15 the bright
+versions of 0 through 7. `SPRITE_FLIP_X` and `SPRITE_FLIP_Y` mirror a
+sprite. Sprites never change the bitmap or attributes, so `SPRITE_RESTORE`
+does nothing and `SPRITE_DRAW` applies that sprite's changes.
+`SPRITES_ON` sets up the sprite palette.
 
 ## Text and input
 
@@ -244,8 +283,9 @@ cell's paper color.
 
 ## Sprites
 
-Software sprites draw on the bitmap and save the pixels and attributes
-underneath. There are eight slots by default; use `@OPTION SPRITE_COUNT`
+On the 48K and 128K, software sprites draw on the bitmap and save the pixels
+and attributes underneath. The Next uses hardware sprites, described under
+ZX Spectrum Next. There are eight slots by default; use `@OPTION SPRITE_COUNT`
 to change the count. Select `DISPLAY BITMAP_HIRES` before `SPRITES_ON`, which
 resets the slots.
 
@@ -273,8 +313,10 @@ to save memory and draw changes directly on the bitmap without waiting.
 With buffering enabled, the call prepares sprites in a RAM buffer, waits
 for the next frame, then copies the changed areas to the bitmap.
 Call `FRAME_WAIT` after each update; it counts that wait without waiting again.
-The buffer grows to cover the rectangle
-containing old and new sprite positions.
+The buffer grows to cover the rectangle containing the old and new
+positions of changed sprites and the sprites they overlap; only those
+sprites are drawn again. When the heap has no room for the buffer, the
+flush draws directly on the bitmap.
 An unchanged buffered flush keeps frame pacing and reuses the current screen.
 
 `SPRITES_FLUSH frames` waits until at least that many frames have elapsed
@@ -381,7 +423,7 @@ names of one to ten characters.
 One file can be open at a time. All channel numbers use the same stream.
 `FILE_MODE_READ` loads the file when opened. `FILE_MODE_WRITE` buffers the
 data and records it when `FILE_CLOSE` is called. The stream buffer holds
-`ZXSPECTRUM_FILE_CAPACITY` bytes (4096). `FILE_LOAD` and `FILE_SAVE_BYTES`
+`FILE_CAPACITY` bytes (4096). `FILE_LOAD` and `FILE_SAVE_BYTES`
 handle larger CODE blocks in the supplied memory region. Text lines end
 with carriage return.
 
@@ -396,9 +438,9 @@ Check `FILE_STATUS` after opening and closing. It returns `FILE_OK`,
 
 | Status | Meaning |
 | --- | --- |
-| `ZXSPECTRUM_FILE_IO_ERROR` | Tape data could not be read or its checksum failed |
-| `ZXSPECTRUM_FILE_BREAK` | Tape transfer was stopped with Space |
-| `ZXSPECTRUM_FILE_TOO_LARGE` | File exceeds the buffer capacity |
+| `FILE_IO_ERROR` | Tape data could not be read or its checksum failed |
+| `FILE_BREAK` | Tape transfer was stopped with Space |
+| `FILE_TOO_LARGE` | File exceeds the buffer capacity |
 | `FILE_UNSUPPORTED` | Mode or command is unavailable |
 
 `FILE_OPEN_NATIVE` uses `AUX1` as the portable mode and ignores `AUX2`.
@@ -436,3 +478,4 @@ variables, array bounds, and `DEF FN` definitions.
 
 - [ZX Spectrum BASIC Programming manual](https://worldofspectrum.org/ZXBasicManual/)
 - [Complete Spectrum ROM disassembly](https://skoolkid.github.io/rom/)
+- [ZX Spectrum Next hardware registers](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA/-/raw/master/cores/zxnext/nextreg.txt)

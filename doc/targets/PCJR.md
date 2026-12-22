@@ -71,19 +71,19 @@ The default graphics mode is `BITMAP_HIRES`.
 | Mode | BIOS mode | Size | Colors | Row bytes | Bitmap base |
 | --- | --- | --- | --- | --- | --- |
 | `CELL` | 3 | 80x25 | 16 | 0 | text memory |
-| `PCJR_TANDY_GRAPHICS_4` | 4 | 320x200 | 4 | 80 | `$B800` |
-| `PCJR_TANDY_GRAPHICS_5` | 5 | 320x200 | 4 | 80 | `$B800` |
-| `PCJR_TANDY_GRAPHICS_6` | 6 | 640x200 | 2 | 80 | `$B800` |
-| `BITMAP_LORES`, `PCJR_TANDY_GRAPHICS_8` | 8 | 160x200 | 16 | 80 | `$B800` |
-| `BITMAP_HIRES`, `PCJR_TANDY_GRAPHICS_9` | 9 | 320x200 | 16 | 160 | `$1800` |
-| `PCJR_TANDY_GRAPHICS_10` | `0Ah` | 640x200 | 4 | 160 | `$1800` |
+| `TGA_GRAPHICS_4` | 4 | 320x200 | 4 | 80 | `$B800` |
+| `TGA_GRAPHICS_5` | 5 | 320x200 | 4 | 80 | `$B800` |
+| `TGA_GRAPHICS_6` | 6 | 640x200 | 2 | 80 | `$B800` |
+| `BITMAP_LORES`, `TGA_GRAPHICS_8` | 8 | 160x200 | 16 | 80 | `$B800` |
+| `BITMAP_HIRES`, `TGA_GRAPHICS_9` | 9 | 320x200 | 16 | 160 | `$1800` |
+| `TGA_GRAPHICS_10` | `0Ah` | 640x200 | 4 | 160 | `$1800` |
 
 The graphics runtime sets the BIOS video mode and initializes its
 current width, height, row byte, and bitmap base metadata.
 
-`PCJR_TANDY_GRAPHICS_*` names are nonportable and only meaningful for the
-PCjr/Tandy graphics provider. `PCJR_TANDY_GRAPHICS_8` and
-`PCJR_TANDY_GRAPHICS_9` are alternate spellings of `BITMAP_LORES` and
+`TGA_GRAPHICS_*` names are nonportable and only meaningful for the
+PCjr/Tandy graphics provider. `TGA_GRAPHICS_8` and
+`TGA_GRAPHICS_9` are alternate spellings of `BITMAP_LORES` and
 `BITMAP_HIRES`; both select the same mode and report the same
 `DISPLAY_MODE`.
 
@@ -94,7 +94,7 @@ path for cases where the hardware mode was already changed.
 
 Drawing colors are masked to the active mode: 0 through 1 in 2 color
 modes, 0 through 3 in 4 color modes, and 0 through 15 in 16 color
-modes. Every mode except `PCJR_TANDY_GRAPHICS_10` writes and reads
+modes. Every mode except `TGA_GRAPHICS_10` writes and reads
 pixels directly in its page; mode `0Ah` uses BIOS pixel calls. Building
 with `--set optimize=size` uses the smaller BIOS calls everywhere. In
 high resolution mode, sprite composition mirrors background writes into
@@ -274,8 +274,8 @@ With `SOUND_SHAPE_NOISE` the sound comes from the chip's noise source,
 | `4`, `5`, `6` | White noise, high to low pitch |
 | `7` | White noise at the pitch of voice 2 |
 
-`PCJR_TANDY_NOISE SOURCE, VOLUME` sets the noise source directly with
-the same `SOURCE` values, and `PCJR_TANDY_NOISE_OFF` silences it.
+`SN76496_NOISE SOURCE, VOLUME` sets the noise source directly with
+the same `SOURCE` values, and `SN76496_NOISE_OFF` silences it.
 
 ## Timing
 
@@ -283,3 +283,12 @@ Frame waits poll the vertical retrace status bit at `3DAh` with a
 timeout. The runtime tick source is the BIOS tick count at `0040:006C`.
 The true rate is about 18.2065 Hz, and the midnight reset is compensated
 for one crossing. PCjr diskette I/O can lose ticks.
+
+## Command Line
+
+`ARG` and `ARG_COUNT` read the command tail DOS keeps for the program,
+up to 127 characters. In QBasic listings, `COMMAND$` returns the
+arguments in uppercase, separated by single spaces.
+
+`ARG_PROGRAM` returns the full path DOS loaded the program from, such as
+`C:\GAMES\FOOBAR.EXE`, on DOS 3 and later. On DOS 2 it returns `""`.

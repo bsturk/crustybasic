@@ -200,12 +200,38 @@ positions and visibility.
 
 ## Text and cells
 
-The cell surface writes directly to the 32x16 screen at `$0400`.
-`CELL_ATTRIB_SUPPORTED` is true because inverse text is supported. On CoCo 1
-and 2, per cell foreground and background color are not available. CoCo 3
-GIME color text provides separate foreground and background colors plus
-inverse and blinking attributes for each cell. There is no custom character
-API on the Coco.
+VDG text uses the 32x16 screen at `$0400` and supports inverse characters.
+CoCo 3 GIME color text provides separate foreground and background colors
+plus inverse and blinking attributes for each cell.
+
+On CoCo 1 and 2, `DISPLAY_MIXED BITMAP_HIRES, first, rows` draws text
+in the 256x192 bitmap. Rows start at zero. Draw the picture first, then
+use `CELL_CLS` and `CELL_PRINT` within the selected rows. Each row takes
+12 scanlines on the standard grid.
+
+On CoCo 1 and 2, `DISPLAY CELL_MULTICOLOR` selects a 32x24 grid of
+4x8 characters in PMODE 3 at `$6000`. Use `DISPLAY_HEIGHT` for the
+active row count. With `TILE_BACKEND TILE_CELL`, `TILE_DEFINE` takes
+eight bytes per shape, one per row. `DISPLAY CELL` returns to the
+standard 32x16 hardware screen.
+
+On CoCo 1 and 2, `CHARSET_COPY_DEFAULT`, `CHARSET_INSTALL` and
+`CHARSET_DEFINE` switch standard text to PMODE 4 at `$6000`. The grid
+stays 32x16. Each 8x8 glyph has two blank scanlines above and below it.
+`CHARSET_RESET` restores the default font.
+
+Each glyph takes eight bytes, top row first. Use `CELL_CODE` for letters
+and codes 128 to 191 for custom shapes. `CHARSET_INSTALL` reads 128 glyphs
+in screen code order from 64 to 191. Redraw text after changing or
+resetting the font.
+
+In multicolor cells, each byte holds four pixels. From left to right,
+each pair of bits selects the background (`00`), second color (`01`),
+third color (`10`) or cell foreground (`11`). The foreground passed to
+`CELL_COLORS` selects one palette for the whole screen. The four slots
+are green, yellow, blue, red or white, cyan, purple, orange. A black
+background selects blue or purple. `CELL_COLOR` changes one cell's
+foreground within that palette.
 
 ## Input
 
@@ -365,6 +391,9 @@ File bytes are copied unchanged; use carriage returns for text line endings.
 
 Disk file calls use Disk BASIC ROM routines. They assume a disk
 controller and a Disk BASIC 1.0 or 1.1 ROM are present at runtime.
+
+Disk opens default to drive 0. `FILE_DEVICE 1` selects drive 1 and
+`FILE_DEVICE 0` switches back. A drive in the name takes precedence.
 
 Disk file channels run from 1 to 15, and all 15 can be open at once.
 Read, write, append, update, and directory modes are available.
@@ -549,7 +578,3 @@ through `N`. Use `RAND(N)` for portable `0` through `N - 1` values.
 - [Color Computer Disk System Programming Manual, Tandy](https://colorcomputerarchive.com/repo/Documents/Manuals/Hardware/Color%20Computer%20Disk%20System%20Programming%20Manual%20%28Tandy%29.pdf)
 - [FujiNet for Tandy Color Computer](https://fujinet.online/tandy-color-computer/)
 - [Official FujiNet `fujinet-lib`](https://github.com/FujiNetWIFI/fujinet-lib)
-- Local Color BASIC ROM disassembly:
-  [`bas.asm`](../../ref/tandy/color_basic/bas.asm),
-  [`extbas.asm`](../../ref/tandy/color_basic/extbas.asm), and
-  [`supbas.asm`](../../ref/tandy/color_basic/supbas.asm)

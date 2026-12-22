@@ -35,7 +35,11 @@ Use `-o` to choose a different path.
 
 ## Building examples
 
-`build-examples` searches `examples/` and its subfolders for `.bas` and
+`build-examples` builds for supported targets by default. Add
+`--unsupported` to include all target families. Both modes honor
+`build-example-targets` in the top folder's `crustybasic.config.toml`.
+
+The command searches `examples/` and its subfolders for `.bas` and
 `.cbs` files. When an example does not choose a target, the command tries
 it on one default system for each target. When an example does choose a
 target or system, only compatible systems are used. Config settings and
@@ -66,7 +70,7 @@ failed build should not stop the rest.
 crustybasic <input.cbs> [-o output.bin] [--include path] [--emit-asm output.s] [--assembler name|path] [--assembler-path path] [--cart-size N] [--size-report] [--debug] [--timings] [--show-warnings] [--crustybasic-toml path] [--set key=value]
 crustybasic build <input.cbs> [-o output.bin] [--include path] [--emit-asm output.s] [--assembler name|path] [--assembler-path path] [--cart-size N] [--size-report] [--debug] [--timings] [--show-warnings] [--crustybasic-toml path] [--set key=value]
 crustybasic compile <input.cbs> [-o output.s] [--include path] [--assembler name|path] [--emit-ir] [--debug] [--timings] [--show-warnings] [--crustybasic-toml path] [--set key=value]
-crustybasic build-examples[:path-filter] [--examples-dir dir] [--output-dir dir] [--examples-asm-dir dir] [--assembler name|path] [--assembler-path path] [--cart-size N] [--debug] [--timings] [--show-warnings] [--crustybasic-toml path] [--cart-include-variants] [--keep-going-requires] [--keep-going|-k] [--jobs N|-j N] [--set key=value]
+crustybasic build-examples[:path-filter] [--unsupported] [--examples-dir dir] [--output-dir dir] [--examples-asm-dir dir] [--assembler name|path] [--assembler-path path] [--cart-size N] [--debug] [--timings] [--show-warnings] [--crustybasic-toml path] [--cart-include-variants] [--keep-going-requires] [--keep-going|-k] [--jobs N|-j N] [--set key=value]
 crustybasic detokenize <input> [-o output] [--from-tokenized=NAME] [--from-hex] [--set dialect=NAME]
 crustybasic targets
 crustybasic target-info [system|all]
@@ -101,6 +105,7 @@ the same thing as `crustybasic build <input.cbs>`.
 | --- | --- |
 | `-o`, `--output` | Choose the output path: assembly for `compile`, a runnable program for `build`, or text for `detokenize`. |
 | `--jobs N`, `-j N` | Run this many example builds at once. The default uses the available processor cores. |
+| `--unsupported` | Include unsupported target families in `build-examples`. |
 | `--keep-going`, `-k` | Keep building examples after a failure, then report all failures at the end. |
 | `--keep-going-requires` | Build examples even when their `@REQUIRES` check does not match. |
 | `--set key=value` | Set or replace a compile option. |
@@ -296,9 +301,9 @@ crustybasic target-info all
 ```
 
 `options` lists the valid target, system, ROM, dialect, mapper, and type
-policy names. `targets` gives a short summary of each exact system,
-including its processor, supported assemblers, runnable file extensions,
-and named chips that programs can use.
+policy names. `targets` lists the exact system names under each target
+family and shows the default system's processor, assemblers, output
+formats, and chips.
 
 `target-info` gives the details for one exact system: its default output,
 startups, available memory, character codes, numbers available for custom
@@ -417,6 +422,9 @@ config file. Run `crustybasic options` to see the dialects supported by
 your copy of crustyBASIC. See [Dialects](LANGUAGE.md#dialects) for the
 source rules a dialect can change.
 
+See the [tenliner guide](10LINER.md) for shortcuts, the listing
+converter and contest limits.
+
 ### Tokenized BASIC files
 
 Use `detokenize` to turn a tokenized BASIC file back into readable
@@ -525,7 +533,10 @@ build-example-targets = ["apple2", "c64", "coco"]
 
 ## Assemblers
 
-`build` needs an assembler that understands the selected system's
+The [web target](targets/WEB.md) includes its own assembler. Use
+`crustybasic build hello.cbs --set target=web` to create `hello.html`.
+
+Other targets need an assembler that understands the selected system's
 assembly syntax. Run `crustybasic target-info <system>` to see its assembler
 choices, or `crustybasic targets` to list them for every target.
 
@@ -536,7 +547,7 @@ the ones needed by the targets you use.
 | --- | --- | --- |
 | `amiga`, `atarist` | `vasmm68k_mot` | [Windows 64 bit](http://sun.hasenbraten.de/vasm/bin/rel/vasmm68k_mot_Win64.zip), [source](http://sun.hasenbraten.de/vasm/index.php?view=relsrc) |
 | `apple2`, `atari2600`, `atari5200`, `atari7800`, `atari800`, `c128`, `c64`, `nes`, `plus4`, `vic20` | `vasm6502_oldstyle` | [Windows 64 bit](http://sun.hasenbraten.de/vasm/bin/rel/vasm6502_oldstyle_Win64.zip), [source](http://sun.hasenbraten.de/vasm/index.php?view=relsrc) |
-| `coco` | `vasm6809_oldstyle` | [source](http://sun.hasenbraten.de/vasm/index.php?view=relsrc) |
+| `coco`, `dragon` | `vasm6809_oldstyle` | [source](http://sun.hasenbraten.de/vasm/index.php?view=relsrc) |
 | `dos16`, `linux64`, `pcjr`, `tandy1000`, `win64` | `nasm` | [NASM downloads](https://www.nasm.us/pub/nasm/releasebuilds/) |
 | `samcoupe`, `zx81`, `zxspectrum` | `vasmz80_oldstyle` | [Windows 64 bit](http://sun.hasenbraten.de/vasm/bin/rel/vasmz80_oldstyle_Win64.zip), [source](http://sun.hasenbraten.de/vasm/index.php?view=relsrc) |
 
@@ -680,9 +691,11 @@ Put `@OPTION TARGET` or `@OPTION SYSTEM` before any target specific
 statements. `@OPTION DIALECT` fills in the dialect's defaults without
 replacing options you have already set.
 
-Target specific options use the target name as a prefix. Options for
-other targets are ignored, so one source can contain settings for several
-targets.
+An option with no prefix means the same thing on every target that
+supports it. An option for hardware that several targets share uses the
+chip name as a prefix, and an option for one target uses the target name.
+Options that do not apply to the target being built are ignored, so one
+source can contain settings for several targets.
 
 Run `crustybasic options` for the available command line options. See
 [source options](LANGUAGE.md#compiler-options) and

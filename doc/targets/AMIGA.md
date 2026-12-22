@@ -48,9 +48,9 @@ Select a system with `--set system=amiga.1200` or
 
 | Constant | Meaning |
 | --- | --- |
-| `AMIGA_CHIPSET` | `AMIGA_OCS`, `AMIGA_ECS` or `AMIGA_AGA` |
-| `AMIGA_KICKSTART` | 34, 37 or 39 |
-| `AMIGA_HIRES_DEPTH` / `AMIGA_LORES_DEPTH` | Color depth of the two bitmap modes |
+| `CHIPSET` | `OCS`, `ECS` or `AGA` |
+| `KICKSTART` | 34, 37 or 39 |
+| `HIRES_DEPTH` / `LORES_DEPTH` | Color depth of the two bitmap modes |
 | `PALETTE_SIZE` | 32, or 256 on the A1200 |
 
 ## Building and loading
@@ -87,6 +87,11 @@ From the Shell, `PRINT` and `INPUT` use the Shell window. From Workbench,
 a text program opens its own console window and waits for a key before
 closing it at the end. Programs return 0 to the Shell when they finish.
 
+With AmigaDOS output, `ARG` and `ARG_COUNT` read the words typed after
+the program name in the Shell. A program started from Workbench has no
+arguments. `ARG_PROGRAM` returns the command as typed in the Shell, or the
+program's file name when started from Workbench.
+
 ## Desktop windows
 
 `WINDOW_OPEN` opens windows on Workbench, with up to eight open at once,
@@ -120,6 +125,8 @@ held. These special keys are available:
 | `KEY_BACKSPACE`, `KEY_DELETE`, `KEY_TAB`, `KEY_ESCAPE` | Backspace, Del, Tab, Esc |
 | `KEY_UP`, `KEY_DOWN`, `KEY_RIGHT`, `KEY_LEFT` | Cursor keys |
 | `KEY_F1` to `KEY_F10`, `KEY_HELP` | Function keys and Help |
+
+`KEYS_HELD` reads the keyboard matrix once for all the requested keys.
 
 `JOY(PORT)` reads the two controller ports: port 0 is the mouse port and
 port 1 the usual joystick port. `JOY_DEFAULT_PORT` selects port 1.
@@ -155,14 +162,14 @@ Native modes select a resolution and color depth directly:
 
 | Mode family | Width | A500 | A600 | A1200 |
 | --- | --- | --- | --- | --- |
-| `AMIGA_LORES_2` through `AMIGA_LORES_256` | 320 | 2 to 32 colors | 2 to 32 colors | 2 to 256 colors |
-| `AMIGA_HIRES_2` through `AMIGA_HIRES_256` | 640 | 2 to 16 colors | 2 to 16 colors | 2 to 256 colors |
-| `AMIGA_SUPERHIRES_2` through `AMIGA_SUPERHIRES_256` | 1280 | - | 2 or 4 colors | 2 to 256 colors |
-| `AMIGA_LORES_EHB` | 320 | 64 colors | 64 colors | 64 colors |
-| `AMIGA_LORES_HAM6` | 320 | HAM6 | HAM6 | HAM6 |
-| `AMIGA_LORES_HAM8` | 320 | - | - | HAM8 |
-| `AMIGA_HIRES_EHB`, `AMIGA_HIRES_HAM6`, `AMIGA_HIRES_HAM8` | 640 | - | - | EHB, HAM6 or HAM8 |
-| `AMIGA_SUPERHIRES_EHB`, `AMIGA_SUPERHIRES_HAM6`, `AMIGA_SUPERHIRES_HAM8` | 1280 | - | - | EHB, HAM6 or HAM8 |
+| `LORES_2` through `LORES_256` | 320 | 2 to 32 colors | 2 to 32 colors | 2 to 256 colors |
+| `HIRES_2` through `HIRES_256` | 640 | 2 to 16 colors | 2 to 16 colors | 2 to 256 colors |
+| `SUPERHIRES_2` through `SUPERHIRES_256` | 1280 | - | 2 or 4 colors | 2 to 256 colors |
+| `LORES_EHB` | 320 | 64 colors | 64 colors | 64 colors |
+| `LORES_HAM6` | 320 | HAM6 | HAM6 | HAM6 |
+| `LORES_HAM8` | 320 | - | - | HAM8 |
+| `HIRES_EHB`, `HIRES_HAM6`, `HIRES_HAM8` | 640 | - | - | EHB, HAM6 or HAM8 |
+| `SUPERHIRES_EHB`, `SUPERHIRES_HAM6`, `SUPERHIRES_HAM8` | 1280 | - | - | EHB, HAM6 or HAM8 |
 
 Color counts are powers of two. Append `_LACED` to any native mode name
 for interlacing: 400 rows with NTSC settings or 512 with PAL settings.
@@ -200,10 +207,10 @@ Pens 16 to 31 repeat these colors and are shared with sprites.
 
 | Call | Result |
 | --- | --- |
-| `AMIGA_RGB12(COLOR)` | A default color in Amiga's 12 bit `$0RGB` format |
-| `AMIGA_GFX_PLANE(N)` | Address of bitplane `N` of the open screen |
-| `AMIGA_GFX_ROW_BYTES` | Bytes per bitplane row |
-| `AMIGA_SCREEN_ADDR` / `AMIGA_WINDOW_ADDR` | Addresses of the program's screen and window |
+| `NATIVE_COLOR(COLOR)` | A default color in Amiga's 12 bit `$0RGB` format |
+| `BITPLANE_ADDR(N)` | Address of bitplane `N` of the open screen |
+| `BITPLANE_ROW_BYTES` | Bytes per bitplane row |
+| `INTUITION_SCREEN_ADDR` / `INTUITION_WINDOW_ADDR` | Addresses of the program's screen and window |
 
 `CELL_PUTC COL, ROW, CODE, GLYPH_ADDR` draws an 8x8 glyph using the
 cell's colors and stores its character code for `CELL_GETC`.
@@ -243,6 +250,10 @@ provides hardware IDs 0 to 7. A normal sprite is 16x16 pixels, with three
 colors and a transparent background. Positions use 320 pixel coordinates
 in both bitmap modes.
 
+The sized `SPRITE_DATA` form accepts `CONST` artwork written with
+`% PIXELS` up to 16 columns wide. Zero is transparent. Values 1 to 3
+select the hardware pair's three colors or software pens 1 to 3.
+
 For hardware IDs, `SPRITE_DATA` takes 64 bytes: two 16 bit color masks for each of the
 16 rows. `SPRITE_DATA ID,16,HEIGHT,ADDRESS` accepts 1 to 255 rows in
 the same format. `SPRITE_DATA_8X8` draws a single color 8x8 shape in the left
@@ -252,15 +263,15 @@ wide and four tiles tall.
 Sprites need a screen selected with `DISPLAY` before `SPRITES_ON`; they stay
 off while `DISPLAY_MODE` is `CONSOLE`.
 `SPRITE_SHAPE_INSTALL` provides 32 monochrome animation slots.
-`AMIGA_SPRITE_SHAPE_INSTALL SLOT, SOURCE, HEIGHT` accepts word pairs
+`CUSTOM_SPRITE_SHAPE_INSTALL SLOT, SOURCE, HEIGHT` accepts word pairs
 for shapes up to 32 pixels tall.
 
-`AMIGA_SPRITE_LIST CHANNEL,ADDRESS` displays a Chip RAM sprite DMA list
+`CUSTOM_SPRITE_LIST CHANNEL,ADDRESS` displays a Chip RAM sprite DMA list
 on physical channel 0 to 7. Each image has two control words, two pixel
 words per row, and the next image or two zero words. Control words use
 absolute hardware coordinates; bit 7 of the second word attaches an odd
 channel to its even partner for 15 visible colors.
-`AMIGA_SPRITE_LIST_RELEASE CHANNEL` returns the channel to the system.
+`CUSTOM_SPRITE_LIST_RELEASE CHANNEL` returns the channel to the system.
 
 Hardware sprites share colors in pairs:
 
@@ -374,6 +385,10 @@ and `SCROLL_BUFFER_ROWS`. Draw the initial picture before beginning, then
 use the scrolling cell calls to update its retained buffer. `SCROLL_PRESENT`
 shows the staged movement. It draws the next picture on a hidden copy of the
 screen and shows it at the next frame, which uses one more screen of Chip RAM.
+Drawing outside the region carries over to the next frame. Normally only the
+changed part of the border is copied. Reading `BITPLANE_ADDR`,
+`INTUITION_SCREEN_ADDR` or `INTUITION_WINDOW_ADDR` makes each present copy
+the whole border so writes through saved addresses carry over too.
 `@OPTION SCROLL_DOUBLE_BUFFER FALSE` draws on the visible screen instead, as
 does a software region opened while a hardware band is open.
 `SCROLL_CLOSE` leaves the last picture visible and releases the buffer unless
@@ -396,18 +411,18 @@ first, then initialize the software region in the fixed rows. Select either
 method before moving, filling, presenting or closing it. Each selection
 restores that method's buffer sizes and granularity without restarting it.
 
-`AMIGA_SCROLL_OPEN(COLUMNS, TOP, ROWS, BUFFER_COLUMNS)` opens a scrolling
+`PLAYFIELD_SCROLL_OPEN(COLUMNS, TOP, ROWS, BUFFER_COLUMNS)` opens a scrolling
 band between fixed rows, using the same screen and color depth rules. It
 returns a bitmap handle, or zero if it fails.
 The arguments use character cells,
 with the same column limit and sprite rules. Set the horizontal
-position in pixels with `AMIGA_SCROLL_POSITION X`, then call
-`AMIGA_SCROLL_PRESENT` to show it at the next frame.
+position in pixels with `PLAYFIELD_SCROLL_POSITION X`, then call
+`PLAYFIELD_SCROLL_PRESENT` to show it at the next frame.
 
-`AMIGA_SCROLL_GLYPH COL, ROW, GLYPH_ADDR, FG, BG` draws an 8x8 glyph in
+`PLAYFIELD_SCROLL_GLYPH COL, ROW, GLYPH_ADDR, FG, BG` draws an 8x8 glyph in
 the scrolling buffer. Columns and rows start at zero in the full buffer.
-`AMIGA_SCROLL_CLEAR` clears that buffer to color zero.
-`AMIGA_SCROLL_CLOSE` closes the band, restores the full width bitmap screen
+`PLAYFIELD_SCROLL_CLEAR` clears that buffer to color zero.
+`PLAYFIELD_SCROLL_CLOSE` closes the band, restores the full width bitmap screen
 and releases its buffer unless it was reserved. Normal program exit
 also closes the band and releases its memory automatically.
 
@@ -425,7 +440,7 @@ machine to keep notes in tune.
 `SOUND_ENVELOPE` supports ADSR settings and tables of duration/level pairs
 on all four voices. Envelopes advance in the background at `TICKS_HZ`,
 including during waits and input. `SOUND_RELEASE` fades from the current
-volume. Envelopes also apply to `AMIGA_SAMPLE_PLAY`.
+volume. Envelopes also apply to `PAULA_SAMPLE_PLAY`.
 
 `PAULA.NOTE_PERIOD(NOTE)` returns the period for a two sample waveform
 cycle. Divide it by four for an eight sample cycle.
@@ -444,15 +459,15 @@ MOD playback follows the song's speed, tempo, effects and sample loops.
 music with the program, use:
 
 ```basic
-@INCLUDE_AUDIO MUSIC "MUSIC.CBA" "music.mod"
+@INCLUDE_AUDIO MUSIC "music.mod" DISK
 
 OK AS U8
 OK = AUDIO_LOAD(MUSIC_AUDIO_FILE)
 OK = AUDIO_PLAY
 ```
 
-The one path form, `@INCLUDE_AUDIO MUSIC "music.mod"`, embeds the music;
-load it with `AUDIO_LOAD(ADDR MUSIC_AUDIO)`. Embedded audio holds up to
+Omit `DISK` to embed the music. Load it with
+`AUDIO_LOAD(ADDR MUSIC_AUDIO)`. Embedded audio holds up to
 65535 bytes including its CBA header. The file form loads larger songs
 into available chip RAM.
 
@@ -460,17 +475,21 @@ into available chip RAM.
 restarts from the beginning. `AUDIO_UNLOAD` releases the loaded music.
 Use sound and note calls after stopping AUDIO playback.
 
-`AMIGA_SAMPLE_BUFFER(BYTES)` gives you a cleared buffer for signed 8 bit
+`PAULA_SAMPLE_BUFFER(BYTES)` gives you a cleared buffer for signed 8 bit
 samples and returns its address, or zero if it fails. It stops the sound
 voices and replaces the previous buffer. The buffer is released when
 the program ends.
 
-`AMIGA_SAMPLE_PLAY VOICE, ADDRESS, BYTES, PERIOD, VOLUME` loops a sample
+`PAULA_SAMPLE_PLAY VOICE, ADDRESS, BYTES, PERIOD, VOLUME` loops a sample
 from that buffer on voice 0 to 3. The address must be even and the byte
 count an even number from 2 to 65534. Period is the raw Paula period and
 volume is 0 to 64.
 
 ## Files and Shell commands
+
+Relative paths start in the current directory. `FILE_DEVICE 0` selects
+`DF0:`, `FILE_DEVICE 1` selects `DF1:`, and so on. A device or volume
+in the path takes precedence.
 
 With AmigaDOS output, the file API uses paths such as `DF0:`, `RAM:`, `T:`
 and `SYS:`. Text files use line feed line endings. An empty path with

@@ -27,6 +27,8 @@ be present or ready.
 | `PRINT_AT(col, row, s$)`           | Move the cursor and print a string without adding a newline.     |
 | `PRINT_CENTER_X(row, s$[, width])` | Print s$ centered on a text row; width defaults to `TEXT_COLUMNS`. |
 | `POSITION(col, row)`               | Move the text cursor to a column and row numbered from zero.     |
+| `POSITION_PUSH()`                  | Save the current text cursor position. Up to four positions can be saved at once. |
+| `POSITION_POP()`                   | Restore and remove the most recently saved position. Each pop needs a matching push. |
 | `CURSOR_HIDE()`                    | Hide the text cursor when the target has a visible one.          |
 | `CURSOR_SHOW()`                    | Show the text cursor when the target has a visible one.          |
 | `CURSOR_COL()`                     | Current text cursor column (returns `U8`).                       |
@@ -262,7 +264,7 @@ Standard color values still use `PALETTE_SET`.
 
 | Call                                              | What it does                                  |
 | ------------------------------------------------- | --------------------------------------------- |
-| `PLOT(x, y)` / `PLOT(x, y, color)` / `UNPLOT(x, y)` | Set/clear a point. Color plot uses black background and falls back to `PLOT(x, y)` when color is unavailable. |
+| `PLOT(x, y)` / `PLOT(x, y, color)` / `UNPLOT(x, y)` | Draw a point with the current or selected foreground color. `UNPLOT` uses the background color. |
 | `POINT(x, y)`                                     | Read a point. `0` means background/off; other values depend on the mode. |
 | `LINE(x0, y0, x1, y1)`                            | Draw a line between any two points.           |
 | `HLINE(x0, x1, y)` / `UNHLINE(x0, x1, y)`         | Horizontal span. Endpoints may be in either order. |
@@ -282,19 +284,23 @@ Standard color values still use `PALETTE_SET`.
 Coordinates use the current graphics mode: pixels in bitmap modes and
 cells in modes that use cell coordinates.
 
-The three argument `PLOT` falls back to `PLOT(x, y)` when
+The three argument `PLOT` sets the background to black on some targets and
+display modes. It falls back to `PLOT(x, y)` when
 `PLOT_COLOR_COUNT` is `0`. `DISPLAY` updates this value for the selected
 mode. It can differ from `GFX_COLOR_COUNT` when the display supports
 multiple colors but `PLOT` cannot select one for each call.
 
 ### Text on bitmap displays
 
-`GFX_PRINT` and `GFX_PRINT_CENTER_X` use the included 8x8 font and the
-current `COLOR`. The character shape uses the foreground color.
+`GFX_PRINT` and `GFX_PRINT_CENTER_X` draw 8x8 text with the current
+`COLOR`. The character shape uses the foreground color.
 `FALSE` fills the rest of its 8x8 area with the background color, while
-`TRUE` leaves those pixels unchanged. Lowercase letters use their uppercase
-shapes, and unsupported characters draw as spaces. Use these calls in a mode
-where `GFX_CAN_PLOT` returns `TRUE`.
+`TRUE` leaves those pixels unchanged. Use these calls in a mode where
+`GFX_CAN_PLOT` returns `TRUE`.
+
+The included 8x8 font uses uppercase shapes for lowercase letters and
+spaces for unsupported characters. Some targets use the active charset
+for bitmap text. On those targets, redraw text after changing a glyph.
 
 `GFX_PRINT_CENTER_X` centers within `DISPLAY_WIDTH`.
 
@@ -745,6 +751,11 @@ use imported tile pictures and colors without rebuilding their own tables.
 
 ### Runtime support
 
+On targets with configurable charset memory, `@OPTION CHARSET_BASE address`
+sets the RAM address used by `CHARSET_COPY_DEFAULT` and `CHARSET_INSTALL`.
+`CHARSET_DEFAULT_BASE` gives the selected address. See the target guide for
+alignment and memory requirements.
+
 `CHARSET_SUPPORTED` is `TRUE` when the complete charset API can be used.
 `CHARSET_DEFINE_SUPPORTED` is `TRUE` when the target instead supports changing
 individual characters. Only one of these values is `1`. A program that only
@@ -842,6 +853,8 @@ may replace.
 | Name | Meaning |
 | --- | --- |
 | `CHARSET_NUM_ENTRIES` | Number of character shapes. |
+| `DISPLAY_MODE_CHARSET` | Recommended display mode for custom characters. Select it with `DISPLAY DISPLAY_MODE_CHARSET`. |
+| `CHARSET_MODE_BYTES_PER_ENTRY` | Bytes per character in `DISPLAY_MODE_CHARSET`. Use this constant in `@REQUIRES` to check the artwork size. |
 | `CHARSET_BYTES_PER_ENTRY` | Read only number of bytes in each character shape for the selected format. |
 | `CHARSET_CUSTOM_FIRST` / `CHARSET_CUSTOM_LAST` | First and last character numbers to use for custom shapes. |
 | `CHARSET_CUSTOM_COUNT` | Number of character numbers from `CHARSET_CUSTOM_FIRST` through `CHARSET_CUSTOM_LAST`. |
@@ -1123,6 +1136,7 @@ content. Use the content size queries after a resize event.
 | `RAWKEY()`               | Return a held key as a string immediately, or `""`.  |
 | `RAWKEY_CODE()`          | Return a held key code immediately, or `0`.          |
 | `KEY_HELD(code)`         | `1` while the requested key is down, or `0`.        |
+| `KEYS_HELD(codes())`     | A held key mask for the first eight key codes in a `U8` array. |
 | `KEYBOARD_SUPPORTED`           | `TRUE` when keyboard input is available.             |
 | `KEY_HELD_SUPPORTED`           | `TRUE` when individual held keys can be checked.      |
 | `KEYPAD_SUPPORTED`             | `TRUE` when keypad input is available.                |
@@ -1250,6 +1264,11 @@ input. It accepts `KEY_SPACE`, `KEY_0` through `KEY_9`, and `KEY_A`
 through `KEY_Z`. Letter codes identify the key regardless of Shift or
 character case. Check `KEY_HELD_SUPPORTED` before using it. Some
 keyboards cannot detect every combination of held keys.
+
+`KEYS_HELD(CODES())` checks the keys in a one dimensional `U8` array
+and returns a `U8` mask. Bit 0 reports the first key, bit 1 the second,
+and so on through bit 7. Each call polls again and leaves typed input
+available. Both forms use `KEY_HELD_SUPPORTED`.
 
 `INPUT_ANY()` is for "press anything" prompts. It checks held keys
 without consuming a character waiting for `INKEY`. It also checks
@@ -1653,7 +1672,7 @@ Calls:
 | `AUDIO_LOAD(src_addr)` | Load embedded CBA audio without playing it. Returns `1` on success. |
 | `AUDIO_LOAD(path$)` | Load a CBA file or supported target audio file. Returns `1` on success. |
 | `AUDIO_PLAY` | Start the loaded asset's default song from its beginning. Returns `1` on success. |
-| `AUDIO_PLAY(song)` | Start a one based song number from its beginning. The song number is not range checked. |
+| `AUDIO_PLAY(song)` | Start a song from its beginning. Use a one based song number from the loaded asset. |
 | `AUDIO_STOP` | Stop playback and release the sound output, but keep the asset loaded for replay. |
 | `AUDIO_UNLOAD` | Stop playback and forget the loaded asset. |
 
@@ -1671,7 +1690,7 @@ Audio support values:
 | `AUDIO_PLAYBACK_MODEL` | `AUDIO_PLAYBACK_NONE`, `AUDIO_PLAYBACK_AUTOMATIC`, `AUDIO_PLAYBACK_FRAME_SERVICE`, or `AUDIO_PLAYBACK_BLOCKING`. Automatic playback continues by itself. Frame service playback advances after each completed `FRAME_WAIT`. Blocking playback returns from `AUDIO_PLAY` when the sound has finished. |
 | `AUDIO_FILE_SUPPORTED` | `AUDIO_LOAD(path$)` accepts prepared CBA files. |
 | `AUDIO_TARGET_FILE_SUPPORTED` | `AUDIO_LOAD(path$)` also accepts the target file types listed on its target page. |
-| `AUDIO_SOUND_SHARED` | `TRUE` when Sound API calls can be used during AUDIO playback. |
+| `AUDIO_SOUND_SHARED` | `TRUE` when Sound API calls can be used during playback of every supported audio format. |
 
 Frame service playback needs a regular `FRAME_WAIT` in the game loop:
 
@@ -1683,30 +1702,33 @@ WHILE RUNNING
 WEND
 ```
 
-When `AUDIO_SOUND_SHARED` is `FALSE`, AUDIO has exclusive use of sound output
-from a successful `AUDIO_PLAY` until `AUDIO_STOP` or `AUDIO_UNLOAD`. Do
-not use notes, timed sounds, or target specific sound calls during that
-time. If timed sound is active, call `SOUND_TIMED_UNINSTALL` before
-`AUDIO_PLAY` and `SOUND_TIMED_INIT` after AUDIO stops.
+When `AUDIO_SOUND_SHARED` is `FALSE`, portable programs reserve sound output
+for AUDIO from a successful `AUDIO_PLAY` until `AUDIO_STOP` or `AUDIO_UNLOAD`.
+Some formats leave individual voices free. The target guide lists those
+voices. For exclusive playback, call `SOUND_TIMED_UNINSTALL` before
+`AUDIO_PLAY` if timed sound is active, and `SOUND_TIMED_INIT` after AUDIO stops.
 
 ### `@INCLUDE_AUDIO` and CBA (crustyBASIC Audio) files
 
 ```basic
 @INCLUDE_AUDIO TITLE "assets/title.wav"
 @INCLUDE_AUDIO TUNE "assets/tune.sid"
-@INCLUDE_AUDIO BOSS "BOSS.CBA" "assets/boss.wav"
+@INCLUDE_AUDIO BOSS "assets/boss.wav" DISK
 ```
 
-The one-path form embeds prepared audio as `TITLE_AUDIO`. Load it with
-`AUDIO_LOAD(ADDR TITLE_AUDIO)`. The two-path form does not embed the audio.
-It creates `BOSS_AUDIO_FILE` and stages that file with the program. Load it
-from storage with `AUDIO_LOAD(BOSS_AUDIO_FILE)`. crustyBASIC adjusts the
-staged filename to suit the selected medium.
+By default, crustyBASIC embeds the prepared audio as `TITLE_AUDIO`.
+Load it with `AUDIO_LOAD(ADDR TITLE_AUDIO)`.
 
-The source can be an audio file such as WAV, SID or MOD. crustyBASIC
-recognizes it by its contents, converts it to CBA, and makes sure the
-target can play it. See the `## Audio` section on the target's page for
-the formats it accepts.
+`DISK` saves the prepared audio in a separate file with the program.
+The filename comes from the uppercase label plus `.CBA`, adjusted to fit
+the selected medium. Use `AUDIO_LOAD(BOSS_AUDIO_FILE)` to load it by its
+actual name. To choose a filename, use
+`@INCLUDE_AUDIO BOSS "LEVEL1.CBA" "assets/boss.wav"`.
+
+The source can be a sample, a tracker project or a music executable.
+crustyBASIC identifies the format from the contents or filename and
+prepares it for the selected system. Each target guide lists the formats
+that system accepts.
 
 Embedded audio is loaded as CBA data, not as the original WAV or SID. There
 are two ways to prepare and embed it:
@@ -1722,13 +1744,14 @@ are two ways to prepare and embed it:
 the embedded bytes are still WAV or SID data and `AUDIO_LOAD(ADDR ...)`
 rejects them.
 
-`@INCLUDE_AUDIO` also accepts an existing CBA file. crustyBASIC checks
-that it works with the current target and uses it unchanged.
+`@INCLUDE_AUDIO` also accepts an existing CBA file, with or without
+`DISK`. crustyBASIC checks it for the current target and uses it unchanged.
 `@INCLUDE_AUDIO` cannot be used inside `@BANK`. An embedded CBA file
 larger than the 65535 byte `CONST` data limit is a compile error.
 
-You do not need a directive when the program chooses the path. Put the
-CBA or supported target file on its disk or other storage:
+The program can choose a file at runtime. Put the CBA or supported target
+file on its disk or other storage. For executable music that needs reserved
+load addresses, use `@INCLUDE_AUDIO` with `DISK` or an explicit filename.
 
 ```basic
 PATH$ = "LEVEL3.CBA"
@@ -1929,6 +1952,7 @@ specific arguments.
 | ----------------------- | ---- | ---------------------------------------------- |
 | `FILE_MODE_READ`        | `U8` | Open for reading.                              |
 | `FILE_MODE_WRITE`       | `U8` | Open for writing.                              |
+| `FILE_MODE_CREATE`      | `U8` | Create a file for writing where supported.      |
 | `FILE_MODE_APPEND`      | `U8` | Open for appending.                            |
 | `FILE_MODE_UPDATE`      | `U8` | Open for reading and writing.                  |
 | `FILE_MODE_DIR`         | `U8` | Open a directory style listing when supported. |
@@ -1948,7 +1972,12 @@ specific arguments.
 
 | Call                                        | What it does                                      |
 | ------------------------------------------- | ------------------------------------------------- |
+| `FILE_DEVICE(device)`                      | Select the device for future opens and path commands. |
 | `FILE_OPEN(channel, path$, mode)`           | Open a path on a numbered channel.                |
+| `FILE_DELETE(path$)`                       | Delete a file.                                   |
+| `FILE_CHDIR(path$)`                        | Change the current directory.                    |
+| `FILE_MKDIR(path$)`                        | Create a directory.                              |
+| `FILE_MOUNT(path$)`                        | Mount a disk image.                              |
 | `FILE_OPEN_NATIVE(channel, path$, a1, a2)`  | Open with extra values defined by the target.     |
 | `FILE_CLOSE(channel)`                       | Close a numbered channel.                         |
 | `FILE_READ_BYTE(channel)`                   | Read one byte and return `U8`.                    |
@@ -1969,6 +1998,16 @@ specific arguments.
 | `TEXT_LOAD(path$, index, out text$)`        | Load a block by its position, starting at zero.   |
 | `FILE_STATUS(channel)`                      | Return the target status byte for the channel.    |
 | `FILE_COMMAND(cmd, channel, a1, a2, path$)` | Run a target specific file command.               |
+
+File calls use the default device until you select another one.
+On targets with drive selection, `FILE_DEVICE` changes the device for
+later opens and path commands. Select the previous number to switch
+back. Open channels keep their device.
+Use `FILE_STATUS(channel)` after opening, reading, writing or closing a file.
+
+`FILE_DELETE`, `FILE_CHDIR`, `FILE_MKDIR` and `FILE_MOUNT` return
+`FILE_OK` or an error code directly. They leave channel status unchanged.
+See the target page for the available calls and device numbers.
 
 Some targets provide file positioning. `FILE_SEEK` uses an absolute zero
 based byte offset; `FILE_POSITION` reports the next byte the program
@@ -2084,6 +2123,25 @@ visibility or write priority.
 
 ## System
 
+### CPU speed
+
+`SPEED_NORMAL` selects the normal speed. `SPEED_TURBO` selects the
+fastest speed. Use `SPEED_SET index` to choose a step from
+`SPEED_NORMAL_INDEX` (0) to `TURBO_MAX_INDEX`. Use
+`SPEED_GET() = SPEED_NORMAL_INDEX` to check for normal speed.
+
+Targets define constants for their clock rates. For instance,
+`SPEED_SET SPEED_3_5_MHZ` selects 3.5 MHz on a target that defines it.
+Use `@IF DEFINED(SPEED_3_5_MHZ) THEN` when building for several targets.
+
+`TURBO_SUPPORTED` tells you whether the build includes speed control.
+Use `SPEED_DETECT()` at runtime to check for optional hardware.
+`SPEED_GET()` returns the current index, or `0` on a system without
+turbo. `SPEED_DETECT()` returns the current index when it finds turbo
+hardware, or `SPEED_NONE` (`255`) otherwise. To restore the original
+speed, save the index before calling `SPEED_TURBO` and pass it to
+`SPEED_SET` if it differs from `SPEED_NONE`.
+
 ### Commands
 
 Use `CMD` to run an operating system command. To read its output in your
@@ -2106,38 +2164,41 @@ then call `CMD_CLOSE`. Blank lines return an empty `LINE$` with
 Only one command can be open for reading at a time. Use a string large
 enough to hold each line.
 
+### Command line arguments
+
+`ARGS_SUPPORTED` is `TRUE` when a program can read the arguments it was
+started with.
+
+| Call | What it does |
+| --- | --- |
+| `ARG_COUNT()` | Return the number of arguments after the program name as `U8`. |
+| `ARG(INDEX)` | Return one argument as a string. The first is `ARG(0)`, or `ARG(1)` with `ARRAY_BASE 1`. Any other index returns `""`. |
+| `ARG_PROGRAM()` | Return the program name. Available when `ARG_PROGRAM_SUPPORTED` is `TRUE`. |
+
+Spaces and tabs separate arguments. Double quotes keep spaces inside an
+argument and are removed. On some targets the operating system splits
+the command line itself, and its rules apply instead.
+
+`ARG_PROGRAM` gives the program name as it was typed on most targets
+and the full path on some.
+
+```basic
+COUNT, I AS U8
+
+COUNT = ARG_COUNT
+I     = 0
+
+WHILE I < COUNT
+	PRINT ARG(I)
+	I = I + 1
+ENDWHILE
+```
+
 ## Misc
 
 `CAN_USE_UNDOCUMENTED_OPCODES` is `TRUE` when the selected system allows
 the compiler to use stable undocumented CPU instructions. It defaults to
 `FALSE`.
-
-## External storage
-
-Some targets provide this simple storage API in addition to the normal
-`FILE_*` calls. It can keep one file open at a time. Check
-`FILES_AVAILABLE()` before using it.
-
-| Name / call | What it does |
-| --- | --- |
-| `FILES_AVAILABLE()` | `1` when external storage is available. |
-| `FILES_MODE_READ` / `FILES_MODE_WRITE` / `FILES_MODE_CREATE` | Open modes. |
-| `FILES_OK` / `FILES_ERR` | Result constants. |
-| `FILES_OPEN(path$, mode)` | Open one path. Returns `FILES_OK` on success. |
-| `FILES_CLOSE()` | Close the current file. |
-| `FILES_STATUS()` | Result of the last completed storage operation. |
-| `FILES_WRITE(data$)` | Write a string to the current file. |
-| `FILES_READ_REQUEST(maxlen)` | Ask to read up to `maxlen` bytes. |
-| `FILES_HAS_DATA()` | `1` while the requested bytes remain. |
-| `FILES_READ_BYTE()` | Read one requested byte. |
-| `FILES_READ_END()` | Finish the current read request. |
-| `FILES_DELETE(path$)` | Delete a path. |
-| `FILES_CHDIR(path$)` | Change directory where supported. |
-| `FILES_MKDIR(path$)` | Create a directory where supported. |
-| `FILES_MOUNT(path$)` | Mount media where supported. |
-
-`FILES_STATUS` returns `FILES_OK` on success or a target error code.
-Finish a read with `FILES_READ_END` before checking its result.
 
 ## Networking
 
@@ -2599,9 +2660,9 @@ when sprite changes are applied.
 | `SPRITE_COLOR_SHARED(id)`        | `1` when changing this sprite's color can affect another sprite. |
 | `SPRITE_NAME(id)`                | Target name for the sprite ID, or a generic name. |
 | `SPRITE_DATA(id, addr)`          | Install data in the target's sprite format and show the sprite. |
-| `SPRITE_DATA(id, w, h, addr)`    | Where supported, install a software shape of `w` by `h` pixels and show it. Fixed size sprites use their native format. |
+| `SPRITE_DATA(id, w, h, addr)`    | Install and show a shape of `w` by `h` pixels. Some targets also accept `% PIXELS` artwork. |
 | `SPRITE_DATA_8X8(id, addr)`      | Install an 8 byte, one color 8x8 shape and show the sprite. Each byte is one row, with its highest bit on the left. |
-| `SPRITE_DATA_TILES(id, w, h, addr)` | Install a `w` by `h` sprite made from tiles and show it. Each tile uses 8 bytes, in row order. |
+| `SPRITE_DATA_TILES(id, w, h, addr)` | Install a `w` by `h` sprite made from tiles and show it. Each one color tile uses 8 bytes, in row order. |
 | `SPRITE_SHAPE_INSTALL(slot, addr)` | Copy one frame into a shape slot, on targets with `SPRITE_SHAPE_SLOTS`. |
 | `SPRITE_SHAPE_SELECT(id, slot)`  | Show an installed shape slot on a sprite without copying its data. |
 | `SPRITE_INVERT_SUPPORTED`              | `TRUE` when `SPRITE_INVERT` is supported. |
@@ -2651,16 +2712,37 @@ also shows that sprite. Call `SPRITE_HIDE` after loading to keep it hidden.
 Unassigned sprite slots stay hidden. Use `GFX_SWAP` to apply pending
 changes.
 
-`SPRITE_DATA` copies bytes in the target's own sprite format without
-converting them. A different sprite mode may read those bytes
-differently, so use data made for the chosen mode. `SPRITE_DATA_8X8`
+For palette artwork on targets that accept `% PIXELS`, pass the address
+of a `CONST` array directly to the sized form. Each digit selects a
+sprite color. A dot or zero is transparent.
+
+```basic
+CONST GEM[15] AS U8 = % PIXELS
+    .11.
+    1223
+    3221
+    .33.
+END%
+
+SPRITE_MODE 0, SPRITE_MODE_MULTICOLOR
+SPRITE_DATA 0, 4, 4, ADDR GEM
+```
+
+Give the exact width and height as constants. Use a constant ID when
+hardware and software slots take different layouts. The sprite gets the
+target's layout. The array keeps one byte per pixel for other uses.
+
+The two argument form, ordinary arrays and addresses held in variables
+use native sprite data. Choose the format for the active mode.
+`SPRITE_DATA_8X8`
 uses the portable one bit 8x8 format where supported.
-`SPRITE_DATA_TILES` takes a buffer of `w * h` consecutive 8 byte tiles,
-ordered left to right and then top to bottom. Some targets allocate
+`SPRITE_DATA_TILES` takes `w * h` consecutive tiles, ordered left to right
+and then top to bottom. Check the target page for the number of bytes
+per tile in multicolor mode. Some targets allocate
 background storage from the shape dimensions; others use a shared cell
 or glyph budget. The target page gives those storage requirements.
 
-Where supported, the sized `SPRITE_DATA` form uses one bit per pixel,
+For single color shapes, the sized `SPRITE_DATA` form uses one bit per pixel,
 with the highest bit on the left. Each row uses `(w + 7) / 8` bytes,
 rounded down, so a 13x11 shape uses 22 bytes. Bits past the width in the
 last byte are ignored. Use positive dimensions and keep the whole shape
@@ -2720,6 +2802,11 @@ and `SPRITE_Y_STEP(id)` report the actual steps for the selected sprite.
 Software sprites accept positions in individual display pixels.
 Character displays use one generated glyph per covered cell, including
 partial edge cells.
+
+`@OPTION SOFT_SPRITE_GLYPHS n` gives each software sprite on a character
+display its own `n` glyphs. Sprites draw only into those glyphs, so the
+program should not print them. A shape covering more than `n` cells is not
+drawn. The default is `4`, enough for an 8x8 shape at any pixel position.
 
 On targets that save sprite backgrounds, hide affected sprites and apply
 pending changes with `SPRITES_FLUSH` before drawing beneath them. Otherwise,
@@ -2954,7 +3041,7 @@ type.
 #### EXTMEM form
 
 When `EXTMEM_IMAGE_SUPPORTED` is `TRUE`, a trailing `EXTMEM` puts the
-converted asset in an EXTMEM image instead of the program or a runtime file:
+converted asset in an EXTMEM image.
 
 ```basic
 @INCLUDE_FILE LEVELS "levels.bin" EXTMEM
@@ -2962,9 +3049,9 @@ converted asset in an EXTMEM image instead of the program or a runtime file:
 @INCLUDE_TEXT ROOMS "rooms.txt" EXTMEM
 ```
 
-The build writes the image beside the program, with the same name and the
-extension the target page lists. `@OPTION EXTMEM_IMAGE_KB` sets its size;
-the target page lists the sizes. The form creates:
+The image travels inside the program or in a separate file with the same
+base name. The target page lists the file format and any sizes selectable
+with `@OPTION EXTMEM_IMAGE_KB`. Each asset supplies three constants.
 
 | Name | What it is |
 | ---- | ---------- |
@@ -3138,6 +3225,7 @@ before the offset.
 | ---- | ------------ |
 | `EXTMEM_SUPPORTED` | `TRUE` when the target implements the portable extra-memory interface. |
 | `EXTMEM_IMAGE_SUPPORTED` | `TRUE` when the build can write an EXTMEM image for `EXTMEM` assets. |
+| `EXTMEM_HEAP_SUPPORTED` | `TRUE` when the default provider can allocate blocks at run time. |
 | `EXTMEM_DEFAULT` | Handle used by calls that omit one. |
 | `EXTMEM_AVAILABLE([handle])` | `1` when the selected provider is currently available. |
 | `EXTMEM_STASH([handle,] count, localaddr, bank, xaddr)` | Copy local RAM to extra memory. |
@@ -3242,6 +3330,29 @@ without a heap is a compile error naming the target.
 
 `@OPTION HEAP_CHECKS TRUE` prints a message before ending when the heap
 runs out or a bad address is released. It is off by default.
+
+#### Heap blocks in extra memory
+
+When `EXTMEM_HEAP_SUPPORTED` is `TRUE`, `HEAP_ALLOC(size, bank, xaddr)`
+reserves bytes in the default EXTMEM provider. It returns 1 on success
+and writes the bank and offset to the two output variables. It returns 0
+if allocation fails. A size of 0 requests 65536 bytes, as for EXTMEM
+transfers.
+
+```basic
+BANK AS U8
+XADDR AS U16
+
+IF HEAP_ALLOC(16384, BANK, XADDR) THEN
+    EXTMEM_POKE BANK, XADDR, 42
+    PRINT EXTMEM_PEEK(BANK, XADDR)
+    HEAP_FREE BANK, XADDR
+ENDIF
+```
+
+Use the returned bank and offset with the `EXTMEM` calls. Stay within
+the requested size. Pass the original pair to `HEAP_FREE` when finished.
+Assets included with `EXTMEM` keep their own storage for the whole program.
 
 ### BIND
 
